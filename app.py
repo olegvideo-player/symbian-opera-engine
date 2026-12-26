@@ -88,6 +88,28 @@ SPEED_DIAL_URLS = [
     "https://habr.com", "https://lenta.ru", "https://wttr.in"
 ]
 
+# Фирменные логотипы для каждой из 9 плиток экспресс-панели
+SPEED_DIAL_ICONS = [
+    # 0. YouTube Lite: красная иконка с белым треугольником Play
+    '<div style="width:42px; height:30px; background:#ff0000; border-radius:7px; margin:0 auto 6px auto; line-height:30px; text-align:center;"><span style="color:#ffffff; font-size:15px; margin-left:2px;">&#9654;</span></div>',
+    # 1. Google Lite: цветная иконка G
+    '<div style="width:32px; height:32px; background:#ffffff; border:2px solid #4285F4; border-radius:50%; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:19px; color:#4285F4;">G</div>',
+    # 2. Википедия: классическая антиква W
+    '<div style="width:32px; height:32px; background:#f8f9fa; border:2px solid #a2a9b1; border-radius:6px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-family:Georgia,serif; font-weight:bold; font-size:18px; color:#111111;">W</div>',
+    # 3. Trashbox: синий квадрат с белой T
+    '<div style="width:32px; height:32px; background:#1e88e5; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#ffffff;">T</div>',
+    # 4. 4PDA Форум: фирменный синий значок 4PDA
+    '<div style="width:42px; height:30px; background:#0072bc; border-radius:6px; margin:0 auto 6px auto; line-height:30px; text-align:center; font-weight:bold; font-size:13px; color:#ffffff; letter-spacing:-0.5px;">4PDA</div>',
+    # 5. GitHub: тёмный круг с белым кодом/октокотом
+    '<div style="width:32px; height:32px; background:#24292e; border:2px solid #6e7681; border-radius:50%; margin:0 auto 5px auto; line-height:30px; text-align:center; font-weight:bold; font-size:14px; color:#ffffff;">&lt;/&gt;</div>',
+    # 6. Хабр: фирменный серо-голубой квадрат H
+    '<div style="width:32px; height:32px; background:#65a3be; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#ffffff;">H</div>',
+    # 7. Новости: красный новостной значок N
+    '<div style="width:32px; height:32px; background:#d32f2f; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:17px; color:#ffffff;">&#9776;</div>',
+    # 8. Погода: жёлтое солнце на голубом фоне
+    '<div style="width:32px; height:32px; background:#29b6f6; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-size:19px; color:#ffee58;">&#9728;</div>',
+]
+
 def get_cfg(params):
     lang = params.get('lang', ['ru'])[0]
     if lang not in LANGS:
@@ -229,7 +251,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
-        # Страница настроек (шестерёнка)
         if parsed.path == '/settings':
             back_url = params.get('back', [''])[0].strip()
             self.send_response(200)
@@ -569,7 +590,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             sep = '&' if '?' in action else '?'
             target_url = action + (sep + urllib.parse.urlencode(extra) if extra else '')
 
-        # Главная страница (Экспресс-панель + нижняя строка + шестерёнка в правом нижнем углу)
+        # Главная страница с фирменными логотипами сайтов
         if not target_url:
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -578,11 +599,12 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             tiles = ""
             for idx, link in enumerate(SPEED_DIAL_URLS):
                 title = t['sd'][idx]
+                icon_html = SPEED_DIAL_ICONS[idx]
                 href = f"{link}?{cfg_qs(cfg)}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&{cfg_qs(cfg)}"
                 tiles += f'''
                 <td width="33%" align="center" style="padding:4px;">
-                    <a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:12px 4px; text-decoration:none; font-weight:bold; font-size:12px;">
-                        <div style="color:#cc0000; font-size:16px; margin-bottom:4px;">[O]</div>
+                    <a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">
+                        {icon_html}
                         {title}
                     </a>
                 </td>'''
@@ -629,7 +651,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     </div>
                 </div>
 
-                <!-- Кнопка шестерёнки настроек в правом нижнем углу -->
                 <div style="position:fixed; right:10px; bottom:10px; z-index:99;">
                     <a href="/settings?{cfg_qs(cfg)}" style="display:inline-block; background:#cc0000; color:#fff; text-decoration:none; font-weight:bold; font-size:14px; padding:9px 13px; border-radius:20px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.4);">
                         ⚙ {t['settings']}
@@ -692,7 +713,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             content = re.sub(r'<iframe.*?>.*?</iframe>', '', content, flags=re.DOTALL | re.IGNORECASE)
             content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
 
-            # Отключаем звук у всех медиа-тегов, если включён беззвучный режим
             if cfg['mute'] == '1':
                 content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
 
