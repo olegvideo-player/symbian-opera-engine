@@ -21,6 +21,7 @@ SPEED_DIAL = [
     ("YouTube Lite", "/yt"),
     ("Википедия RU", "https://wikipedia.org"),
     ("ВКонтакте", "https://vk.com"),
+
     ("Trashbox", "https://trashbox.ru"),
     ("GitHub", "https://github.com"),
     ("Хабр", "https://habr.com"),
