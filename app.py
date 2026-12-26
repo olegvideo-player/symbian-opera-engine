@@ -6,6 +6,7 @@ import ssl
 import os
 import json
 import subprocess
+subprocess.call(["pip", "install", "-q", "yt-dlp"])
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
