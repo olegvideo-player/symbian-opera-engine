@@ -17,9 +17,9 @@ HEADERS = {
 }
 
 SPEED_DIAL = [
+    ("Поиск Web", "/search"),
     ("YouTube Lite", "/yt"),
     ("Википедия RU", "https://wikipedia.org"),
-    ("Поиск DDG", "https://duckduckgo.com"),
     ("Хабр", "https://habr.com"),
     ("Trashbox", "https://trashbox.ru"),
     ("GitHub", "https://github.com"),
@@ -35,10 +35,11 @@ def render_nav(curr_url="", no_img="0"):
     return f"""
     <div translate="no" style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
         <a href="/?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[Меню]</a>
+        <a href="/search?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[Поиск]</a>
         <a href="/yt" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[YouTube]</a>
         {extra_btn}
         <form action="/" method="get" style="margin-top:5px;">
-            <input type="text" name="url" value="{curr_url}" placeholder="Адрес сайта или запрос..." style="width:75%; padding:4px; font-size:12px;">
+            <input type="text" name="url" value="{curr_url}" placeholder="Введите URL (site.ru) или запрос..." style="width:75%; padding:4px; font-size:12px;">
             <input type="hidden" name="noimg" value="{no_img}">
             <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
         </form>
@@ -46,6 +47,22 @@ def render_nav(curr_url="", no_img="0"):
     """
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = int(self.headers.get('Content-Length', 0))
+        post_data = self.rfile.read(length)
+        parsed = urllib.parse.urlparse(self.path)
+        params = urllib.parse.parse_qs(parsed.query)
+        target_url = params.get('url', [''])[0].strip()
+        no_img = params.get('noimg', ['0'])[0]
+
+        if not target_url:
+            self.send_response(302)
+            self.send_header('Location', '/')
+            self.end_headers()
+            return
+
+        self.process_page(target_url, no_img, post_data=post_data)
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
@@ -73,6 +90,54 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             except Exception:
                 self.send_response(404)
                 self.end_headers()
+            return
+
+        # Отдельная страница ручного поиска
+        if parsed.path == '/search':
+            q = params.get('q', [''])[0].strip()
+            engine = params.get('eng', ['ddg'])[0]
+            no_img = params.get('noimg', ['0'])[0]
+
+            if q:
+                if engine == 'wiki':
+                    target = "https://wikipedia.org" + "/w/index.php?search=" + urllib.parse.quote_plus(q)
+                elif engine == 'yt':
+                    self.send_response(302)
+                    self.send_header('Location', '/yt?q=' + urllib.parse.quote_plus(q))
+                    self.end_headers()
+                    return
+                else:
+                    target = "https://duckduckgo.com" + "/lite/?q=" + urllib.parse.quote_plus(q)
+                self.process_page(target, no_img)
+                return
+
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+            html = f"""<!DOCTYPE html>
+            <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Поиск - Opera Mini</title></head>
+            <body translate="no" style="margin:0; font-family:sans-serif; background:#e5e5e5; color:#111;">
+                {render_nav("", no_img)}
+                <div style="padding:12px;">
+                    <div style="background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px;">
+                        <h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">Ручной поиск в интернете</h3>
+                        <form action="/search" method="get">
+                            <input type="text" name="q" placeholder="Что ищем?" style="width:94%; padding:7px; margin-bottom:8px; border:1px solid #999; font-size:14px;">
+                            <div style="margin-bottom:10px; font-size:13px;">
+                                Поисковик:
+                                <select name="eng" style="padding:4px;">
+                                    <option value="ddg">DuckDuckGo Lite (Весь интернет)</option>
+                                    <option value="wiki">Википедия RU (Статьи)</option>
+                                    <option value="yt">YouTube Lite (Видео)</option>
+                                </select>
+                            </div>
+                            <input type="hidden" name="noimg" value="{no_img}">
+                            <input type="submit" value="Найти" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;">
+                        </form>
+                    </div>
+                </div>
+            </body></html>"""
+            self.wfile.write(html.encode('utf-8'))
             return
 
         if parsed.path == '/yt':
@@ -152,14 +217,11 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
                 <div style="padding:8px;">
-                    <div style="position:relative; background:#000; text-align:center;">
-                        <img src="{thumb}" style="width:100%; max-height:230px; opacity:0.85;">
+                    <div style="background:#000; text-align:center;">
+                        <img src="{thumb}" style="width:100%; max-height:230px;">
                     </div>
-                    <p style="font-size:12px; color:#444; margin:8px 0;">
-                        Напрямую в браузере встраиваемый плеер YouTube блокируется провайдером без обхода DPI (ByeDPI / VPN).
-                    </p>
                     <div style="margin:10px 0;">
-                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:10px 14px; text-decoration:none; font-weight:bold; border-radius:4px;">Открыть в YouTube / NewPipe</a>
+                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:10px 14px; text-decoration:none; font-weight:bold; border-radius:4px;">Открыть в YouTube</a>
                     </div>
                     <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
                 </div>
@@ -176,14 +238,14 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             sep = '&' if '?' in action else '?'
             target_url = action + (sep + urllib.parse.urlencode(extra) if extra else '')
 
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/html; charset=utf-8')
-        self.end_headers()
-
         if not target_url:
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+
             tiles = ""
             for idx, (title, link) in enumerate(SPEED_DIAL):
-                href = link if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&noimg={no_img}"
+                href = f"{link}?noimg={no_img}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&noimg={no_img}"
                 tiles += f'''
                 <td width="33%" align="center" style="padding:4px;">
                     <a href="{href}" style="display:block; background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px 4px; text-decoration:none; color:#222; font-weight:bold; font-size:12px;">
@@ -205,7 +267,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 <div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
                     <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)</div>
                     <form action="/" method="get" style="margin:0;">
-                        <input type="text" name="url" placeholder="Введите адрес или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
+                        <input type="text" name="url" placeholder="Введите URL (site.ru) или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
                         <input type="hidden" name="noimg" value="{no_img}">
                         <input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;">
                     </form>
@@ -226,6 +288,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
+        self.process_page(target_url, no_img)
+
+    def process_page(self, target_url, no_img="0", post_data=None):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.end_headers()
+
         if 'youtube.com' in target_url or 'youtu.be/' in target_url:
             m = re.search(r'(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})', target_url)
             if m:
@@ -233,23 +302,19 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 return
 
         if '.' not in target_url or ' ' in target_url:
-            q = urllib.parse.quote(target_url)
-            target_url = "https://duckduckgo.com" + "/html/?q=" + q
+            q = urllib.parse.quote_plus(target_url)
+            target_url = "https://duckduckgo.com" + "/lite/?q=" + q
         elif not target_url.startswith('http'):
             target_url = 'https://' + target_url
 
         try:
-            req = urllib.request.Request(target_url, headers=HEADERS)
+            req = urllib.request.Request(target_url, data=post_data, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
                 final_url = resp.geturl()
                 ctype = resp.headers.get('Content-Type', '')
 
                 if 'text/html' not in ctype and 'xhtml' not in ctype:
                     file_data = resp.read()
-                    self.send_response(200)
-                    self.send_header('Content-Type', ctype)
-                    self.send_header('Content-Length', str(len(file_data)))
-                    self.end_headers()
                     self.wfile.write(file_data)
                     return
 
@@ -286,8 +351,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             def fix_form(m):
                 attrs = m.group(1)
                 act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+                meth_m = re.search(r'method=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
                 raw_act = act_m.group(1) if act_m else ''
+                method = (meth_m.group(1) if meth_m else 'get').lower()
                 full_act = urllib.parse.urljoin(final_url, raw_act)
+                if method == 'post':
+                    enc_act = urllib.parse.quote(full_act, safe='')
+                    return f'<form action="/?url={enc_act}&noimg={no_img}" method="post">'
                 return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}"><input type="hidden" name="noimg" value="{no_img}">'
             content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
 
