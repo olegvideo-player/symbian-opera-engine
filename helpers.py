@@ -243,27 +243,32 @@ def fetch_search_results(query, engine, cfg):
             pass
         return used_name, results
 
-    q_str = f"{query} site:.ru" if engine == 'yandex' else query
-    sx_hosts = ["searx.be", "priv.au", "search.sapti.me", "paulgo.io"]
-    for h in sx_hosts:
-        if results:
-            break
-        try:
-            sx_url = build_url("https", h, "/search", {"q": q_str, "format": "json", "language": cfg['lang']})
-            req = urllib.request.Request(sx_url, headers={'User-Agent': HEADERS['User-Agent'], 'Accept': 'application/json'})
-            raw = opener.open(req, timeout=5).read().decode('utf-8', errors='ignore')
-            data = json.loads(raw)
-            for item in data.get("results", []):
-                title = item.get("title", "")
-                href = item.get("url", "")
-                snip = item.get("content", "")
-                if title and href.startswith("http"):
-                    results.append((title, href, snip))
-                if len(results) >= 15:
-                    break
-        except Exception:
-            continue
+    # Настоящий поиск по всему интернету через Bing HTML (не блокирует IP Render)
+    try:
+        q_str = f"{query} site:.ru" if engine == 'yandex' else query
+        b_host = "www." + "bing.com"
+        b_url = build_url("https", b_host, "/search", {"q": q_str, "setlang": cfg['lang']})
+        req = urllib.request.Request(b_url, headers=HEADERS)
+        html = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
+        blocks = html.split('<li class="b_algo"')[1:]
+        for blk in blocks:
+            m_a = re.search(r'<h2[^>]*>.*?<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', blk, flags=re.DOTALL | re.IGNORECASE)
+            if not m_a:
+                continue
+            href = m_a.group(1)
+            if not href.startswith("http"):
+                continue
+            title = re.sub(r'<[^>]+>', '', m_a.group(2)).strip()
+            m_p = re.search(r'<p[^>]*>(.*?)</p>', blk, flags=re.DOTALL | re.IGNORECASE)
+            snip = re.sub(r'<[^>]+>', '', m_p.group(1)).strip() if m_p else ""
+            if title:
+                results.append((title, href, snip))
+            if len(results) >= 15:
+                break
+    except Exception:
+        pass
 
+    # Резерв через Wikipedia Search API
     if not results:
         try:
             wiki_host = cfg['lang'] + "." + "wikipedia.org"
@@ -285,26 +290,31 @@ def fetch_search_results(query, engine, cfg):
 
 def fetch_image_results(query, cfg):
     images = []
-    for h in ["searx.be", "priv.au", "paulgo.io"]:
-        if images:
-            break
-        try:
-            sx_url = build_url("https", h, "/search", {"q": query, "categories": "images", "format": "json"})
-            req = urllib.request.Request(sx_url, headers={'User-Agent': HEADERS['User-Agent'], 'Accept': 'application/json'})
-            raw = opener.open(req, timeout=5).read().decode('utf-8', errors='ignore')
-            data = json.loads(raw)
-            for item in data.get("results", []):
-                img_src = item.get("img_src", "")
-                thumb_src = item.get("thumbnail_src") or img_src
-                title = item.get("title", query)
-                page_url = item.get("url", img_src)
-                if img_src.startswith("http"):
-                    images.append((title, thumb_src, img_src, page_url))
+    # Живой поиск картинок по всему интернету через Bing Images Async
+    try:
+        b_host = "www." + "bing.com"
+        b_url = build_url("https", b_host, "/images/async", {"q": query, "first": "1", "count": "20", "adlt": "off"})
+        req = urllib.request.Request(b_url, headers=HEADERS)
+        html = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
+        # Извлекаем метаданные m="{...}" каждой картинки
+        for m_raw in re.findall(r'm="(\{[^"]+\})"', html):
+            try:
+                unesc = m_raw.replace('&quot;', '"').replace('&amp;', '&')
+                meta = json.loads(unesc)
+                full = meta.get("murl", "")
+                thumb = meta.get("turl", full)
+                title = meta.get("t", query)
+                page_u = meta.get("purl", full)
+                if full.startswith("http"):
+                    images.append((title, thumb, full, page_u))
                 if len(images) >= 18:
                     break
-        except Exception:
-            continue
+            except Exception:
+                continue
+    except Exception:
+        pass
 
+    # Резерв через Wikimedia Commons API
     if not images:
         try:
             cm_host = "commons." + "wikimedia.org"
