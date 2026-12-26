@@ -57,6 +57,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
             return
+
         if parsed.path == '/history':
             if params.get('clear', ['0'])[0] == '1':
                 HISTORY_LIST.clear()
@@ -69,12 +70,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 items_html += f'<div style="border-bottom:1px solid #888; padding:8px 0;"><span style="font-size:11px; opacity:0.6;">[{item["time"]}] {badge}</span> <a href="{item["url"]}" style="font-weight:bold; text-decoration:none;">{item["title"]}</a></div>'
             if not items_html:
                 items_html = f'<p style="opacity:0.7;">{t["hist_empty"]}</p>'
-            clear_btn = f'<a href="/history?clear=1&{cfg_qs(cfg)}" style="display:inline-block; background:#333; color:#fff; padding:6px 10px; text-decoration:none; border-radius:4px; font-size:12px; margin-bottom:8px;">{t["hist_clear"]}</a>' if HISTORY_LIST else ''
+            clear_btn = ""
+            if HISTORY_LIST:
+                clear_btn = f'<a href="/history?clear=1&{cfg_qs(cfg)}" style="display:inline-block; background:#333; color:#fff; padding:6px 10px; text-decoration:none; border-radius:4px; font-size:12px; margin-bottom:8px;">{t["hist_clear"]}</a>'
             html = f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["hist_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:10px;"><h3 style="margin:0 0 8px 0; color:#cc0000; font-size:16px;">🕒 {t["hist_title"]}</h3>{clear_btn}{items_html}</div></body></html>'
             self.wfile.write(html.encode('utf-8'))
             return
 
-        e="border-bottom:1px solid #888; padding:8px 0;"><span style="font-size:11px; opacity:0.6;">[{item["time"]}] {badge}</span> <a href="{item["url"]}" style="font-weight:
         if parsed.path == '/search_home':
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -90,9 +92,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 <option value="yandex" {'selected' if cfg['se']=='yandex' else ''}>Яндекс (Рунет)</option>
                 <option value="wiki" {'selected' if cfg['se']=='wiki' else ''}>Википедия RU</option>
             </select></div>
-            <input type="hidden" name="lang" value="{cfg['lang']}"><input type="hidden" name="theme" value="{cfg['theme']}">
-            <input type="hidden" name="mute" value="{cfg['mute']}"><input type="hidden" name="noimg" value="{cfg['noimg']}">
-            <input type="hidden" name="kb" value="{cfg['kb']}"><input type="hidden" name="font" value="{cfg['font']}">
+            {hidden_inputs(cfg)}
             <input type="submit" value="{t['find']}" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;">
             </form></div></div></body></html>"""
             self.wfile.write(html.encode('utf-8'))
@@ -103,7 +103,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
-            def sel(k, val): return 'selected' if cfg[k] == val else ''
+            def sel(k, val):
+                return 'selected' if cfg[k] == val else ''
             html = f"""<!DOCTYPE html><html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t['set_title']}</title>{theme_css(cfg)}</head>
             <body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, back_url)}<div style="padding:10px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;">
             <h3 style="margin:0 0 12px 0; color:#cc0000; font-size:16px;">⚙ {t['set_title']}</h3><form action="/" method="get"><input type="hidden" name="url" value="{back_url}">
@@ -161,18 +162,25 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             continue
                         vid = m_vid.group(1)
                         seen.add(vid)
-                        try: title = json.loads('"' + m_title.group(1).replace('"', '\\"') + '"')
-                        except Exception: title = m_title.group(1)
+                        try:
+                            title = json.loads('"' + m_title.group(1).replace('"', '\\"') + '"')
+                        except Exception:
+                            title = m_title.group(1)
                         ch_html = ""
                         if m_ch:
-                            try: ch_name = json.loads('"' + m_ch.group(1).replace('"', '\\"') + '"')
-                            except Exception: ch_name = m_ch.group(1)
+                            try:
+                                ch_name = json.loads('"' + m_ch.group(1).replace('"', '\\"') + '"')
+                            except Exception:
+                                ch_name = m_ch.group(1)
                             ch_html = f'<div style="font-size:11px; margin-top:4px;">{t["channel"]}: <a href="/yt_channel?id={m_ch.group(2)}&{cfg_qs(cfg)}" style="font-weight:bold;">{ch_name}</a></div>'
                         results_html += f'<div style="border-bottom:1px solid #888; padding:8px 0; overflow:hidden;"><a href="/yt_watch?v={vid}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;"><img src="{yt_thumb(vid)}" width="120" align="left" style="margin-right:8px; border:1px solid #888;"><div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div></a>{ch_html}</div>'
-                        if len(seen) >= 12: break
+                        if len(seen) >= 12:
+                            break
                 except Exception as e:
                     results_html = f"<p style='color:red;'>Error: {e}</p>"
-            html = f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["yt_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="sub-bar" style="padding:8px; border-bottom:1px solid #aaa;"><b style="color:#cc0000;">{t["yt_title"]}</b><form action="/yt" method="get" style="margin-top:5px;"><input type="text" name="q" value="{q}" {kb_attr} placeholder="{t["yt_ph"]}" style="width:72%; padding:5px;">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:22%; padding:5px; background:#cc0000; color:#fff; border:none; font-weight:bold;"></form></div><div class="page-box" style="padding:8px;">{results_html or f"<p style=\'opacity:0.7;\'>{t[\'yt_hint\']}</p>"}</div></body></html>'
+            if not results_html:
+                results_html = f'<p style="opacity:0.7;">{t["yt_hint"]}</p>'
+            html = f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["yt_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="sub-bar" style="padding:8px; border-bottom:1px solid #aaa;"><b style="color:#cc0000;">{t["yt_title"]}</b><form action="/yt" method="get" style="margin-top:5px;"><input type="text" name="q" value="{q}" {kb_attr} placeholder="{t["yt_ph"]}" style="width:72%; padding:5px;">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:22%; padding:5px; background:#cc0000; color:#fff; border:none; font-weight:bold;"></form></div><div class="page-box" style="padding:8px;">{results_html}</div></body></html>'
             self.wfile.write(html.encode('utf-8'))
             return
 
@@ -181,19 +189,25 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
-            if not cid: return
+            if not cid:
+                return
             author_name, subs_text, desc_text, avatar_proxy = cid, "", "", ""
             try:
                 ch_html = opener.open(urllib.request.Request(build_url("https", "youtube.com", f"/channel/{cid}"), headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
                 m_n = re.search(r'<meta property="og:title" content="([^"]+)"', ch_html)
-                if m_n: author_name = m_n.group(1)
+                if m_n:
+                    author_name = m_n.group(1)
                 m_a = re.search(r'<meta property="og:image" content="([^"]+)"', ch_html)
-                if m_a: avatar_proxy = "/img?url=" + urllib.parse.quote(m_a.group(1), safe='')
+                if m_a:
+                    avatar_proxy = "/img?url=" + urllib.parse.quote(m_a.group(1), safe='')
                 m_d = re.search(r'<meta property="og:description" content="([^"]*)"', ch_html)
-                if m_d: desc_text = m_d.group(1)
+                if m_d:
+                    desc_text = m_d.group(1)
                 m_s = re.search(r'"subscriberCountText":\{"simpleText":"([^"]+)"\}', ch_html)
-                if m_s: subs_text = m_s.group(1)
-            except Exception: pass
+                if m_s:
+                    subs_text = m_s.group(1)
+            except Exception:
+                pass
             add_history(f"Канал: {author_name}", f"/yt_channel?id={cid}&{cfg_qs(cfg)}", "yt")
             try:
                 xml_data = opener.open(build_url("https", "youtube.com", "/feeds/videos.xml", {"channel_id": cid}), timeout=10).read().decode('utf-8', errors='ignore')
@@ -211,23 +225,31 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
-            if not vid: return
+            if not vid:
+                return
             title, views, ch_id, ch_name, desc, comments_html = f"Video {vid}", "", "", "", "", ""
             try:
                 page_html = opener.open(urllib.request.Request(build_url("https", "youtube.com", "/watch", {"v": vid}), headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
                 m_t = re.search(r'<meta name="title" content="([^"]+)"', page_html)
-                if m_t: title = m_t.group(1)
+                if m_t:
+                    title = m_t.group(1)
                 m_v = re.search(r'"viewCount":"(\d+)"', page_html)
-                if m_v: views = f"{t['views']}: {int(m_v.group(1)):,}".replace(",", " ")
+                if m_v:
+                    views = f"{t['views']}: {int(m_v.group(1)):,}".replace(",", " ")
                 m_cid = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]{20,})"', page_html)
-                if m_cid: ch_id = m_cid.group(1)
+                if m_cid:
+                    ch_id = m_cid.group(1)
                 m_cn = re.search(r'<link itemprop="name" content="([^"]+)"', page_html) or re.search(r'"ownerChannelName":"([^"]+)"', page_html)
-                if m_cn: ch_name = m_cn.group(1)
+                if m_cn:
+                    ch_name = m_cn.group(1)
                 m_d = re.search(r'"shortDescription":"([^"]*)"', page_html)
-                if m_d: desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
+                if m_d:
+                    desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
                 for ca, ct, cl in fetch_yt_comments(page_html):
-                    comments_html += f'<div style="border-bottom:1px solid #888; padding:6px 0; font-size:12px;"><div style="font-weight:bold; color:#cc0000;">{ca} {("👍 "+cl) if cl else ""}</div><div style="margin-top:2px;">{ct}</div></div>'
-            except Exception: pass
+                    like_str = f"👍 {cl}" if cl else ""
+                    comments_html += f'<div style="border-bottom:1px solid #888; padding:6px 0; font-size:12px;"><div style="font-weight:bold; color:#cc0000;">{ca} {like_str}</div><div style="margin-top:2px;">{ct}</div></div>'
+            except Exception:
+                pass
             add_history(title, f"/yt_watch?v={vid}&{cfg_qs(cfg)}", "yt")
             ch_link = f'<a href="/yt_channel?id={ch_id}&{cfg_qs(cfg)}" style="font-weight:bold; text-decoration:underline;">{ch_name or t["channel"]}</a>' if ch_id else (ch_name or '—')
             embed_url = "https://www." + "youtube-nocookie.com" + "/embed/" + vid + ("?mute=1" if cfg['mute'] == '1' else "")
@@ -251,7 +273,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             for idx, link in enumerate(SPEED_DIAL_URLS):
                 href = f"{link}?{cfg_qs(cfg)}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&{cfg_qs(cfg)}"
                 tiles += f'<td width="33%" align="center" style="padding:4px;"><a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{SPEED_DIAL_ICONS[idx]}{t["sd"][idx]}</a></td>'
-                if (idx + 1) % 3 == 0: tiles += "</tr><tr>"
+                if (idx + 1) % 3 == 0:
+                    tiles += "</tr><tr>"
             html = f"""<!DOCTYPE html><html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head>
             <body translate="no" style="margin:0; padding:0; font-family:sans-serif;"><div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
             <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)<a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">🕒 {t['hist']}</a></div>
@@ -291,8 +314,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         req_headers = dict(HEADERS)
         req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
-        if ref_url: req_headers['Referer'] = ref_url
-        if "google." in target_url: req_headers['User-Agent'] = SYMBIAN_UA
+        if ref_url:
+            req_headers['Referer'] = ref_url
+        if "google." in target_url:
+            req_headers['User-Agent'] = SYMBIAN_UA
 
         try:
             with opener.open(urllib.request.Request(target_url, data=post_data, headers=req_headers), timeout=15) as resp:
