@@ -5,9 +5,6 @@ import re
 import ssl
 import os
 import json
-import subprocess
-
-subprocess.call(["pip", "install", "-q", "-U", "yt-dlp"])
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
@@ -31,13 +28,6 @@ SPEED_DIAL = [
     ("Проверка IP", "https://httpbin.org"),
 ]
 
-PIPED_HOSTS = [
-    "pipedapi.kavin.rocks",
-    "pipedapi.tokhmi.xyz",
-    "pipedapi.moomoo.me",
-    "api.piped.yt"
-]
-
 def render_nav(curr_url="", no_img="0"):
     toggle_img = '0' if no_img == '1' else '1'
     enc_curr = urllib.parse.quote(curr_url, safe='')
@@ -54,38 +44,6 @@ def render_nav(curr_url="", no_img="0"):
         </form>
     </div>
     """
-
-def get_yt_stream_url(vid):
-    # 1. Пробуем через рабочие API-серверы Piped
-    for host in PIPED_HOSTS:
-        try:
-            api_url = "https://" + host + "/streams/" + vid
-            req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
-            raw = urllib.request.urlopen(req, timeout=8, context=ctx).read().decode('utf-8')
-            data = json.loads(raw)
-            for st in data.get('videoStreams', []):
-                if not st.get('videoOnly') and st.get('url'):
-                    return st['url']
-        except Exception:
-            continue
-
-    # 2. Резервный вариант через yt-dlp с актуальными клиентами обхода
-    yt_url = "https://youtube.com" + "/watch?v=" + vid
-    for cl in ["tv", "web_embedded", "mediaconnect", "ios", "mweb"]:
-        try:
-            cmd = [
-                "yt-dlp",
-                "--no-check-certificates",
-                "--extractor-args", f"youtube:player_client={cl}",
-                "-f", "18/best[ext=mp4]/best",
-                "-g", yt_url
-            ]
-            out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=14).decode('utf-8').strip()
-            if out and out.startswith("http"):
-                return out.split('\n')[0]
-        except Exception:
-            continue
-    return None
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -158,7 +116,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 except Exception as e:
                     results_html = f"<p style='color:red;'>Ошибка поиска YouTube: {e}</p>"
             else:
-                results_html = "<p style='color:#555;'>Введите запрос сверху — поиск и видео работают через облачный прокси без VPN.</p>"
+                results_html = "<p style='color:#555;'>Введите запрос сверху для поиска видео на YouTube.</p>"
 
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
@@ -176,7 +134,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-                if parsed.path == '/yt_watch':
+        if parsed.path == '/yt_watch':
             vid = params.get('v', [''])[0].strip()
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -195,45 +153,12 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 <div style="padding:8px;">
                     <iframe width="100%" height="230" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe>
                     <div style="margin:10px 0;">
-                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#333; color:#fff; padding:8px 12px; text-decoration:none; font-size:12px; border-radius:4px;">Открыть в приложении YouTube</a>
+                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#333; color:#fff; padding:8px 12px; text-decoration:none; font-size:12px; border-radius:4px;">Открыть в YouTube</a>
                     </div>
                     <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
                 </div>
             </body></html>"""
             self.wfile.write(html.encode('utf-8'))
-            return
-
-
-        if parsed.path == '/yt_stream':
-            vid = params.get('v', [''])[0].strip()
-            is_dl = params.get('dl', ['0'])[0] == '1'
-            stream_url = get_yt_stream_url(vid)
-            if not stream_url:
-                self.send_response(502)
-                self.send_header('Content-Type', 'text/plain; charset=utf-8')
-                self.end_headers()
-                self.wfile.write("YouTube отклонил запрос с этого сервера. Попробуйте ещё раз или другой ролик.".encode('utf-8'))
-                return
-            try:
-                req_headers = {'User-Agent': 'Mozilla/5.0'}
-                if 'Range' in self.headers:
-                    req_headers['Range'] = self.headers['Range']
-                req = urllib.request.Request(stream_url, headers=req_headers)
-                with urllib.request.urlopen(req, timeout=25, context=ctx) as resp:
-                    self.send_response(resp.status)
-                    for h in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'):
-                        if h in resp.headers:
-                            self.send_header(h, resp.headers[h])
-                    if is_dl:
-                        self.send_header('Content-Disposition', f'attachment; filename="video_{vid}.mp4"')
-                    self.end_headers()
-                    while True:
-                        chunk = resp.read(65536)
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-            except Exception:
-                pass
             return
 
         target_url = params.get('url', [''])[0].strip()
