@@ -95,7 +95,7 @@ LANGS = {
 }
 
 SPEED_DIAL_URLS = [
-    "/yt", "/search_home", "https://wikipedia.org",
+    "/yt", "/search_home", "https://ru.m." + "wikipedia.org",
     "https://trashbox.ru", "https://4pda.to", "https://github.com",
     "https://habr.com", "https://lenta.ru", "https://wttr.in"
 ]
@@ -183,26 +183,52 @@ def render_nav(cfg, curr_url=""):
 def fetch_search_results(query, engine, cfg):
     results = []
     used_name = {"ddg": "DuckDuckGo", "google": "Google Lite", "yandex": "Яндекс", "wiki": "Википедия"}.get(engine, "Поиск")
+
     if engine == 'wiki':
         try:
-            api_url = build_url("https", f"{cfg['lang']}.wikipedia.org", "/w/api.php", {
+            wiki_host = cfg['lang'] + "." + "wikipedia.org"
+            api_url = build_url("https", wiki_host, "/w/api.php", {
                 "action": "opensearch", "search": query, "limit": "12", "namespace": "0", "format": "json"
             })
             raw = opener.open(urllib.request.Request(api_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
             data = json.loads(raw)
             for i in range(len(data[1])):
-                results.append((data[1][i], data[3][i].replace(".wikipedia.org", ".m.wikipedia.org"), data[2][i]))
+                m_link = data[3][i].replace(".wikipedia.org", ".m.wikipedia.org")
+                results.append((data[1][i], m_link, data[2][i]))
         except Exception:
             pass
         return used_name, results
 
-    if engine == 'google':
+    # 1. Пробуем DuckDuckGo Lite / HTML
+    try:
+        ddg_q = f"{query} site:.ru" if engine == 'yandex' else query
+        ddg_host = "lite." + "duckduckgo.com"
+        ddg_url = build_url("https", ddg_host, "/lite/", {"q": ddg_q})
+        req = urllib.request.Request(ddg_url, headers=HEADERS)
+        html = opener.open(req, timeout=10).read().decode('utf-8', errors='ignore')
+        links = re.findall(r'<a[^>]+rel="nofollow"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
+        for href, raw_t in links:
+            if "uddg=" in href:
+                href = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
+            if href.startswith("http") and "duckduckgo.com" not in href:
+                clean_t = re.sub(r'<[^>]+>', '', raw_t).strip()
+                if clean_t:
+                    results.append((clean_t, href, ""))
+            if len(results) >= 12:
+                break
+    except Exception:
+        pass
+
+    # 2. Резервный поисковик Mojeek (никогда не блокирует IP Render)
+    if not results:
         try:
-            sp_url = build_url("https", "startpage.com", "/sp/search", {"query": query, "language": cfg['lang']})
-            html = opener.open(urllib.request.Request(sp_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
-            blocks = re.findall(r'<a[^>]+class="[^"]*result-link[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
+            mj_q = f"{query} site:.ru" if engine == 'yandex' else query
+            mj_host = "www." + "mojeek.com"
+            mj_url = build_url("https", mj_host, "/search", {"q": mj_q})
+            html = opener.open(urllib.request.Request(mj_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+            blocks = re.findall(r'<a[^>]+class="[^"]*title[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
             for href, raw_t in blocks:
-                if href.startswith("http") and "startpage.com" not in href:
+                if href.startswith("http") and "mojeek.com" not in href:
                     clean_t = re.sub(r'<[^>]+>', '', raw_t).strip()
                     if clean_t:
                         results.append((clean_t, href, ""))
@@ -211,21 +237,6 @@ def fetch_search_results(query, engine, cfg):
         except Exception:
             pass
 
-    if not results:
-        try:
-            ddg_q = f"{query} site:.ru" if engine == 'yandex' else query
-            ddg_url = build_url("https", "duckduckgo.com", "/html/", {"q": ddg_q})
-            html = opener.open(urllib.request.Request(ddg_url, headers=HEADERS), timeout=12).read().decode('utf-8', errors='ignore')
-            items = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
-            for href, raw_t, raw_s in items:
-                if "uddg=" in href:
-                    href = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
-                if href.startswith("http"):
-                    results.append((re.sub(r'<[^>]+>', '', raw_t).strip(), href, re.sub(r'<[^>]+>', '', raw_s).strip()))
-                if len(results) >= 12:
-                    break
-        except Exception:
-            pass
     return used_name, results
 
 def fetch_yt_comments(page_html):
@@ -235,10 +246,12 @@ def fetch_yt_comments(page_html):
         m_tok = re.search(r'"continuationCommand":\{"token":"([^"]+)"', page_html)
         if not m_key or not m_tok:
             return comments
-        api_url = "https://www." + "youtube.com" + "/youtubei/v1/next?key=" + m_key.group(1)
+        api_key = m_key.group(1)
+        token = m_tok.group(1)
+        api_url = "https://www." + "youtube.com" + "/youtubei/v1/next?key=" + api_key
         payload = json.dumps({
             "context": {"client": {"clientName": "WEB", "clientVersion": "2.20240501.00.00", "hl": "ru"}},
-            "continuation": m_tok.group(1)
+            "continuation": token
         }).encode('utf-8')
         req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json', 'User-Agent': HEADERS['User-Agent']})
         resp_raw = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
