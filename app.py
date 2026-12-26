@@ -1,5 +1,11 @@
-
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.request
+import urllib.parse
+import re
+import ssl
 import os
+import json
+import subprocess
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
@@ -12,6 +18,7 @@ HEADERS = {
 }
 
 SPEED_DIAL = [
+    ("YouTube Lite", "/yt"),
     ("Википедия RU", "https://wikipedia.org"),
     ("Поиск DDG", "https://duckduckgo.com"),
     ("Хабр", "https://habr.com"),
@@ -19,15 +26,32 @@ SPEED_DIAL = [
     ("GitHub", "https://github.com"),
     ("Погода", "https://wttr.in"),
     ("Новости", "https://lenta.ru"),
-    ("YouTube (Invidious)", "https://yewtu.be"),
     ("Проверка IP", "https://httpbin.org"),
 ]
+
+def render_nav(curr_url="", no_img="0"):
+    toggle_img = '0' if no_img == '1' else '1'
+    enc_curr = urllib.parse.quote(curr_url, safe='')
+    extra_btn = f'<a href="/?url={enc_curr}&noimg={toggle_img}" style="color:#fff; text-decoration:none; background:#333; padding:3px 6px; border-radius:3px; margin-left:4px;">{"Вкл. фото" if no_img=="1" else "Без фото"}</a>' if curr_url else ''
+    return f"""
+    <div style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
+        <a href="/?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[Меню]</a>
+        <a href="/yt" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[YouTube]</a>
+        {extra_btn}
+        <form action="/" method="get" style="margin-top:5px;">
+            <input type="text" name="url" value="{curr_url}" placeholder="Адрес сайта или запрос..." style="width:75%; padding:4px; font-size:12px;">
+            <input type="hidden" name="noimg" value="{no_img}">
+            <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
+        </form>
+    </div>
+    """
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
 
+        # 1. Проксирование картинок
         if parsed.path == '/img':
             img_url = params.get('url', [''])[0].strip()
             ref_url = params.get('ref', [''])[0].strip()
@@ -53,6 +77,113 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
+        # 2. Встроенный YouTube Lite (поиск без JS)
+        if parsed.path == '/yt':
+            q = params.get('q', [''])[0].strip()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+
+            results_html = ""
+            if q:
+                try:
+                    cmd = ["yt-dlp", "--dump-json", "--flat-playlist", f"ytsearch10:{q}"]
+                    out = subprocess.check_output(cmd, timeout=20).decode('utf-8', errors='ignore')
+                    for line in out.strip().split('\n'):
+                        if not line:
+                            continue
+                        item = json.loads(line)
+                        vid = item.get('id', '')
+                        title = item.get('title', 'Без названия')
+                        uploader = item.get('uploader', '')
+                        thumb = f"/img?url={urllib.parse.quote(f'https://ytimg.com{vid}/mqdefault.jpg', safe='')}"
+                        results_html += f"""
+                        <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
+                            <a href="/yt_watch?v={vid}" style="text-decoration:none; color:#111;">
+                                <img src="{thumb}" width="120" align="left" style="margin-right:8px; border:1px solid #999;">
+                                <div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div>
+                                <div style="font-size:11px; color:#555; margin-top:4px;">Автор: {uploader}</div>
+                            </a>
+                        </div>
+                        """
+                except Exception as e:
+                    results_html = f"<p style='color:red;'>Ошибка поиска YouTube: {e}</p>"
+            else:
+                results_html = "<p style='color:#555;'>Введите запрос сверху, чтобы найти видео на YouTube без капчи и JS.</p>"
+
+            html = f"""<!DOCTYPE html>
+            <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
+            <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
+                {render_nav()}
+                <div style="padding:8px; background:#f2f2f2; border-bottom:1px solid #ccc;">
+                    <b style="color:#cc0000;">YouTube Lite (Symbian Edition)</b>
+                    <form action="/yt" method="get" style="margin-top:5px;">
+                        <input type="text" name="q" value="{q}" placeholder="Поиск видео на YouTube..." style="width:72%; padding:5px;">
+                        <input type="submit" value="Найти" style="width:22%; padding:5px; background:#cc0000; color:#fff; border:none; font-weight:bold;">
+                    </form>
+                </div>
+                <div style="padding:8px;">{results_html}</div>
+            </body></html>"""
+            self.wfile.write(html.encode('utf-8'))
+            return
+
+        # 3. Просмотр и скачивание ролика YouTube (360p MP4)
+        if parsed.path == '/yt_watch':
+            vid = params.get('v', [''])[0].strip()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+
+            if not vid:
+                self.wfile.write(b"No video ID")
+                return
+
+            try:
+                yt_url = f"https://youtube.com{vid}"
+                cmd = ["yt-dlp", "-f", "18/best[ext=mp4]/best", "--dump-json", yt_url]
+                info = json.loads(subprocess.check_output(cmd, timeout=25).decode('utf-8'))
+                title = info.get('title', 'Видео')
+                desc = (info.get('description', '') or '')[:300]
+                stream_url = info.get('url', '')
+                proxy_stream = f"/yt_stream?v={vid}"
+
+                html = f"""<!DOCTYPE html>
+                <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title></head>
+                <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
+                    {render_nav()}
+                    <div style="padding:8px;">
+                        <h3 style="margin:4px 0; font-size:15px;">{title}</h3>
+                        <video controls width="100%" preload="metadata" style="background:#000; max-height:240px;">
+                            <source src="{proxy_stream}" type="video/mp4">
+                        </video>
+                        <div style="margin:8px 0;">
+                            <a href="{proxy_stream}" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px;">Смотреть / Скачать MP4 (360p)</a>
+                        </div>
+                        <p style="font-size:12px; color:#444;">{desc}...</p>
+                        <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
+                    </div>
+                </body></html>"""
+                self.wfile.write(html.encode('utf-8'))
+            except Exception as e:
+                err = f"{render_nav()}<div style='padding:10px;'><h3>Не удалось загрузить ролик</h3><p>{e}</p><a href='/yt'>Назад</a></div>"
+                self.wfile.write(err.encode('utf-8'))
+            return
+
+        # 4. Потоковая передача видеопотока через прокси
+        if parsed.path == '/yt_stream':
+            vid = params.get('v', [''])[0].strip()
+            try:
+                yt_url = f"https://youtube.com{vid}"
+                stream_url = subprocess.check_output(["yt-dlp", "-f", "18/best[ext=mp4]/best", "-g", yt_url], timeout=20).decode('utf-8').strip()
+                self.send_response(302)
+                self.send_header('Location', stream_url)
+                self.end_headers()
+            except Exception:
+                self.send_response(500)
+                self.end_headers()
+            return
+
+        # 5. Основной браузерный движок
         target_url = params.get('url', [''])[0].strip()
         no_img = params.get('noimg', ['0'])[0]
 
@@ -69,10 +200,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         if not target_url:
             tiles = ""
             for idx, (title, link) in enumerate(SPEED_DIAL):
-                enc = urllib.parse.quote(link, safe='')
+                href = link if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&noimg={no_img}"
                 tiles += f'''
                 <td width="33%" align="center" style="padding:4px;">
-                    <a href="/?url={enc}&noimg={no_img}" style="display:block; background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px 4px; text-decoration:none; color:#222; font-weight:bold; font-size:12px;">
+                    <a href="{href}" style="display:block; background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px 4px; text-decoration:none; color:#222; font-weight:bold; font-size:12px;">
                         <div style="color:#cc0000; font-size:16px; margin-bottom:4px;">[O]</div>
                         {title}
                     </a>
@@ -111,6 +242,12 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             </html>"""
             self.wfile.write(html.encode('utf-8'))
             return
+
+        if 'youtube.com' in target_url or 'youtu.be/' in target_url:
+            m = re.search(r'(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})', target_url)
+            if m:
+                self.wfile.write(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}'>".encode('utf-8'))
+                return
 
         if '.' not in target_url or ' ' in target_url:
             q = urllib.parse.quote(target_url)
@@ -171,33 +308,14 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}"><input type="hidden" name="noimg" value="{no_img}">'
             content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
 
-            toggle_img = '0' if no_img == '1' else '1'
-            enc_curr = urllib.parse.quote(final_url, safe='')
-            nav = f"""
-            <div style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
-                <a href="/?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[Меню]</a>
-                <a href="/?url={enc_curr}&noimg={toggle_img}" style="color:#fff; text-decoration:none; background:#333; padding:3px 6px; border-radius:3px; margin-left:4px;">
-                    {'Вкл. фото' if no_img=='1' else 'Без фото'}
-                </a>
-                <form action="/" method="get" style="margin-top:5px;">
-                    <input type="text" name="url" value="{final_url}" style="width:75%; padding:4px; font-size:12px;">
-                    <input type="hidden" name="noimg" value="{no_img}">
-                    <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
-                </form>
-            </div>
-            <div style="font-family:sans-serif; font-size:14px; line-height:1.4; padding:6px; background:#fff; color:#111;">
-            """
-            content = nav + content + "</div>"
+            content = render_nav(final_url, no_img) + f'<div style="font-family:sans-serif; font-size:14px; line-height:1.4; padding:6px; background:#fff; color:#111;">{content}</div>'
             self.wfile.write(content.encode('utf-8'))
 
         except Exception as e:
-            err = f"""
-            <div style="font-family:sans-serif; padding:15px;">
-                <h3 style="color:#cc0000;">Не удалось открыть страницу</h3>
-                <p>Адрес: {target_url}</p>
-                <p>Причина: {e}</p>
-                <a href="/" style="background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none;">На главную</a>
-            </div>"""
+            err = f"""{render_nav()}<div style="font-family:sans-serif; padding:15px;"><h3 style="color:#cc0000;">Не удалось открыть страницу</h3><p>{e}</p></div>"""
             self.wfile.write(err.encode('utf-8'))
 
-if 
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 8080))
+    print(f"Cloud Engine запущен на порту {port}")
+    ThreadingHTTPServer(('0.0.0.0', port), OperaMiniEngine).serve_forever()
