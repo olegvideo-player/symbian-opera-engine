@@ -176,7 +176,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        if parsed.path == '/yt_watch':
+                if parsed.path == '/yt_watch':
             vid = params.get('v', [''])[0].strip()
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -186,26 +186,23 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(b"No video ID")
                 return
 
-            proxy_stream = "/yt_stream?v=" + vid
-            dl_stream = "/yt_stream?v=" + vid + "&dl=1"
-            img_raw = "https://ytimg.com" + "/vi/" + vid + "/hqdefault.jpg"
-            thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
+            embed_url = "https://youtube-nocookie.com" + "/embed/" + vid
+            yt_direct = "https://youtube.com" + "/watch?v=" + vid
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
                 <div style="padding:8px;">
-                    <video controls poster="{thumb}" width="100%" preload="none" style="background:#000; max-height:240px;">
-                        <source src="{proxy_stream}" type="video/mp4">
-                    </video>
+                    <iframe width="100%" height="230" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe>
                     <div style="margin:10px 0;">
-                        <a href="{dl_stream}" style="display:inline-block; background:#cc0000; color:#fff; padding:10px 14px; text-decoration:none; font-weight:bold; border-radius:4px;">Скачать MP4 (через сервер)</a>
+                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#333; color:#fff; padding:8px 12px; text-decoration:none; font-size:12px; border-radius:4px;">Открыть в приложении YouTube</a>
                     </div>
                     <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
                 </div>
             </body></html>"""
             self.wfile.write(html.encode('utf-8'))
             return
+
 
         if parsed.path == '/yt_stream':
             vid = params.get('v', [''])[0].strip()
