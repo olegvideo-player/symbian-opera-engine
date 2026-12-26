@@ -26,7 +26,6 @@ HEADERS = {
 
 SYMBIAN_UA = 'Mozilla/5.0 (SymbianOS/9.4; U; Series60/5.0 Nokia5800d-1/60.0.003; Profile/MIDP-2.1 Configuration/CLDC-1.1 ) AppleWebKit/525 (KHTML, like Gecko) Version/3.0 BrowserNG/7.2.5.2'
 
-# История поиска и открытых страниц (хранится в памяти сервера до 30 записей)
 HISTORY_LIST = []
 
 def add_history(title, url, kind="web"):
@@ -52,7 +51,7 @@ LANGS = {
         'bottom_ph': 'Нажмите для ввода адреса или поиска...',
         'find': 'Найти', 'img_on': 'Вкл. фото', 'img_off': 'Без фото',
         'set_title': 'Настройки браузера', 'lang_lbl': 'Язык интерфейса',
-        'search_lbl': 'Поисковая система по умолчанию',
+        'search_lbl': 'Поисковая система',
         'theme_lbl': 'Тема оформления', 'theme_auto': 'Системная',
         'theme_light': 'Белая (Светлая)', 'theme_dark': 'Тёмная',
         'sound_lbl': 'Звук на страницах', 'sound_on': 'Включён', 'sound_off': 'Выключен (Без звука)',
@@ -63,7 +62,7 @@ LANGS = {
         'yt_ph': 'Поиск видео или канала...', 'yt_hint': 'Введите запрос сверху для поиска роликов и каналов.',
         'author': 'Автор', 'views': 'Просмотров', 'open_yt': 'Открыть в приложении YouTube',
         'back_search': 'Назад к поиску', 'channel': 'Канал', 'err_page': 'Не удалось открыть страницу',
-        'comments_lbl': 'Комментарии к видео', 'no_comments': 'Комментарии скрыты или не загрузились.',
+        'comments_lbl': 'Комментарии к видео', 'no_comments': 'Комментарии скрыты или недоступны.',
         'hist_title': 'История поиска и посещений', 'hist_empty': 'История пока пуста.', 'hist_clear': 'Очистить историю',
         'sd': ["YouTube Lite", "Поиск Web", "Википедия", "Trashbox", "4PDA Форум", "GitHub", "Хабр", "Новости", "Погода"]
     },
@@ -73,7 +72,7 @@ LANGS = {
         'bottom_ph': 'Tap to enter URL or search...',
         'find': 'Search', 'img_on': 'Images ON', 'img_off': 'No Images',
         'set_title': 'Browser Settings', 'lang_lbl': 'Interface Language',
-        'search_lbl': 'Default Search Engine',
+        'search_lbl': 'Search Engine',
         'theme_lbl': 'Color Theme', 'theme_auto': 'System Default',
         'theme_light': 'White (Light)', 'theme_dark': 'Dark Mode',
         'sound_lbl': 'Page Audio / Sound', 'sound_on': 'Enabled', 'sound_off': 'Muted (Off)',
@@ -84,7 +83,7 @@ LANGS = {
         'yt_ph': 'Search videos or channels...', 'yt_hint': 'Enter a query above to search videos and channels.',
         'author': 'Author', 'views': 'Views', 'open_yt': 'Open in YouTube App',
         'back_search': 'Back to search', 'channel': 'Channel', 'err_page': 'Failed to load page',
-        'comments_lbl': 'Video Comments', 'no_comments': 'Comments are disabled or unavailable.',
+        'comments_lbl': 'Video Comments', 'no_comments': 'Comments disabled or unavailable.',
         'hist_title': 'Search & Browsing History', 'hist_empty': 'History is empty.', 'hist_clear': 'Clear History',
         'sd': ["YouTube Lite", "Web Search", "Wikipedia", "Trashbox", "4PDA Forum", "GitHub", "Habr", "News", "Weather"]
     },
@@ -94,7 +93,7 @@ LANGS = {
         'bottom_ph': 'Toca para escribir URL o buscar...',
         'find': 'Buscar', 'img_on': 'Con fotos', 'img_off': 'Sin fotos',
         'set_title': 'Ajustes del navegador', 'lang_lbl': 'Idioma de interfaz',
-        'search_lbl': 'Buscador predeterminado',
+        'search_lbl': 'Buscador',
         'theme_lbl': 'Tema de color', 'theme_auto': 'Del sistema',
         'theme_light': 'Blanco (Claro)', 'theme_dark': 'Oscuro',
         'sound_lbl': 'Sonido en páginas', 'sound_on': 'Activado', 'sound_off': 'Silenciado (Off)',
@@ -105,8 +104,8 @@ LANGS = {
         'yt_ph': 'Buscar vídeos o canales...', 'yt_hint': 'Escribe arriba para buscar vídeos y canales.',
         'author': 'Autor', 'views': 'Vistas', 'open_yt': 'Abrir en app YouTube',
         'back_search': 'Volver a buscar', 'channel': 'Canal', 'err_page': 'No se pudo cargar la página',
-        'comments_lbl': 'Comentarios del vídeo', 'no_comments': 'Comentarios desactivados o no disponibles.',
-        'hist_title': 'Historial de búsqueda y navegación', 'hist_empty': 'El historial está vacío.', 'hist_clear': 'Borrar historial',
+        'comments_lbl': 'Comentarios del vídeo', 'no_comments': 'Comentarios no disponibles.',
+        'hist_title': 'Historial de búsqueda', 'hist_empty': 'El historial está vacío.', 'hist_clear': 'Borrar historial',
         'sd': ["YouTube Lite", "Buscar Web", "Wikipedia", "Trashbox", "Foro 4PDA", "GitHub", "Habr", "Noticias", "Clima"]
     }
 }
@@ -161,7 +160,7 @@ def is_domain(text):
         return False
     if t.startswith(('http://', 'https://')):
         return True
-    return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?\$', t))
+    return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?$', t))
 
 def yt_thumb(vid, quality="mqdefault.jpg"):
     host = "i." + "ytimg.com"
@@ -225,28 +224,27 @@ def render_nav(cfg, curr_url=""):
     </div>
     """
 
-# Встроенный парсер поисковой выдачи (DuckDuckGo HTML / Google / Яндекс / Википедия) без блокировок и капчи
 def fetch_search_results(query, engine, cfg):
-    t = LANGS[cfg['lang']]
     results = []
     used_name = {"ddg": "DuckDuckGo", "google": "Google Lite", "yandex": "Яндекс", "wiki": "Википедия"}.get(engine, "Поиск")
 
     if engine == 'wiki':
-        api_url = build_url("https", f"{cfg['lang']}.wikipedia.org", "/w/api.php", {
-            "action": "opensearch", "search": query, "limit": "12", "namespace": "0", "format": "json"
-        })
-        raw = opener.open(urllib.request.Request(api_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
-        data = json.loads(raw)
-        titles, descs, links = data[1], data[2], data[3]
-        for i in range(len(titles)):
-            m_url = links[i].replace(".wikipedia.org", ".m.wikipedia.org")
-            results.append((titles[i], m_url, descs[i]))
+        try:
+            api_url = build_url("https", f"{cfg['lang']}.wikipedia.org", "/w/api.php", {
+                "action": "opensearch", "search": query, "limit": "12", "namespace": "0", "format": "json"
+            })
+            raw = opener.open(urllib.request.Request(api_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+            data = json.loads(raw)
+            titles, descs, links = data[1], data[2], data[3]
+            for i in range(len(titles)):
+                m_url = links[i].replace(".wikipedia.org", ".m.wikipedia.org")
+                results.append((titles[i], m_url, descs[i]))
+        except Exception:
+            pass
         return used_name, results
 
-    # Для Google, Яндекса и DuckDuckGo используем надёжный HTML-поток без JS-капчи
-    try:
-        if engine == 'google':
-            # Пробуем Startpage (анонимная выдача Google без капчи) или DDG
+    if engine == 'google':
+        try:
             sp_url = build_url("https", "startpage.com", "/sp/search", {"query": query, "language": cfg['lang']})
             req = urllib.request.Request(sp_url, headers=HEADERS)
             html = opener.open(req, timeout=10).read().decode('utf-8', errors='ignore')
@@ -259,10 +257,9 @@ def fetch_search_results(query, engine, cfg):
                     results.append((clean_t, href, ""))
                 if len(results) >= 12:
                     break
-    except Exception:
-        pass
+        except Exception:
+            pass
 
-    # Если Startpage/Google вернул пусто или выбран DDG / Яндекс — берём чистую выдачу DuckDuckGo HTML (поддерживает и рунет, и мир)
     if not results:
         try:
             ddg_q = f"{query} site:.ru" if engine == 'yandex' else query
@@ -286,7 +283,6 @@ def fetch_search_results(query, engine, cfg):
 
     return used_name, results
 
-# Загрузка комментариев к видео YouTube через внутренний Innertube API
 def fetch_yt_comments(vid, page_html):
     comments = []
     try:
@@ -296,7 +292,7 @@ def fetch_yt_comments(vid, page_html):
             return comments
         api_key = m_key.group(1)
         token = m_tok.group(1)
-        api_url = f"https://youtube.com{api_key}"
+        api_url = "https://www." + "youtube.com" + "/youtubei/v1/next?key=" + api_key
         payload = json.dumps({
             "context": {
                 "client": {"clientName": "WEB", "clientVersion": "2.20240501.00.00", "hl": "ru"}
@@ -310,7 +306,6 @@ def fetch_yt_comments(vid, page_html):
         resp_raw = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
         data = json.loads(resp_raw)
 
-        # Ищем commentEntityPayload (новый формат комментариев YouTube)
         mutations = data.get("frameworkUpdates", {}).get("entityBatchUpdate", {}).get("mutations", [])
         for mut in mutations:
             ce = mut.get("payload", {}).get("commentEntityPayload")
@@ -323,7 +318,6 @@ def fetch_yt_comments(vid, page_html):
                 if len(comments) >= 15:
                     break
 
-        # Если новый формат пуст — ищем старый commentRenderer в JSON
         if not comments:
             authors = re.findall(r'"authorText":\{"simpleText":"([^"]+)"\}', resp_raw)
             texts = re.findall(r'"contentText":\{"runs":\[\{"text":"([^"]+)"\}', resp_raw)
@@ -387,7 +381,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
-        # Страница истории поиска и посещений
         if parsed.path == '/history':
             if params.get('clear', ['0'])[0] == '1':
                 HISTORY_LIST.clear()
@@ -422,7 +415,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        # Отдельная страница поиска (плитка "Поиск Web")
         if parsed.path == '/search_home':
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -459,7 +451,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        # Страница настроек (шестерёнка)
         if parsed.path == '/settings':
             back_url = params.get('back', [''])[0].strip()
             self.send_response(200)
@@ -716,7 +707,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(f"{render_nav(cfg)}<p>Error: {e}</p>".encode('utf-8'))
             return
 
-        # Страница просмотра ролика + комментарии
         if parsed.path == '/yt_watch':
             vid = params.get('v', [''])[0].strip()
             self.send_response(200)
@@ -769,7 +759,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 if m_d:
                     desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
 
-                # Загружаем комментарии к ролику
                 comm_list = fetch_yt_comments(vid, page_html)
                 for c_author, c_text, c_likes in comm_list:
                     like_badge = f" <span style='opacity:0.7;'>👍 {c_likes}</span>" if c_likes else ""
@@ -920,7 +909,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}&{cfg_qs(cfg)}'>".encode('utf-8'))
                 return
 
-        # Если введён поисковый запрос (не домен) — используем выбранный в настройках поисковик без блокировок и капчи
         if not is_domain(target_url):
             q_str = target_url
             add_history(q_str, f"/?url={urllib.parse.quote(q_str)}&{cfg_qs(cfg)}", "search")
@@ -940,81 +928,94 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 items_html = "<p>По вашему запросу ничего не найдено. Попробуйте сменить поисковую систему в настройках (⚙).</p>"
 
             page = f"""<!DOCTYPE html>
-            <html lang="{cfg['lang']}
-">{q_str} - {engine_name}{theme_css(cfg)}
-{render_nav(cfg, q_str)}
-{engine_name}:
-{q_str}
-{items_html}
-</html>"""
+            <html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{q_str} - {engine_name}</title>{theme_css(cfg)}</head>
+            <body translate="no" style="margin:0; font-family:sans-serif;">
+                {render_nav(cfg, q_str)}
+                <div class="page-box" style="padding:8px;">
+                    <div style="font-size:12px; opacity:0.7; margin-bottom:6px;">{engine_name}: <b>{q_str}</b></div>
+                    {items_html}
+                </div>
+            </body></html>"""
             self.wfile.write(page.encode('utf-8'))
-            returnif not target_url.startswith(('http://', 'https://')):
-target_url = 'https://' + target_url
-req_headers = dict(HEADERS)
-req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
-if ref_url:
-req_headers['Referer'] = ref_url
-if "google." in target_url:
-req_headers['User-Agent'] = SYMBIAN_UA
-try:
-req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
-with opener.open(req, timeout=15) as resp:
-final_url = resp.geturl()
-ctype = resp.headers.get('Content-Type', '')
-if 'text/html' not in ctype and 'xhtml' not in ctype:
-file_data = resp.read()
-self.wfile.write(file_data)
-return
-raw_bytes = resp.read()
-charset = 'utf-8'
+            return
+
+        if not target_url.startswith(('http://', 'https://')):
+            target_url = 'https://' + target_url
+
+        req_headers = dict(HEADERS)
+        req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
+        if ref_url:
+            req_headers['Referer'] = ref_url
+        if "google." in target_url:
+            req_headers['User-Agent'] = SYMBIAN_UA
+
+        try:
+            req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
+            with opener.open(req, timeout=15) as resp:
+                final_url = resp.geturl()
+                ctype = resp.headers.get('Content-Type', '')
+
+                if 'text/html' not in ctype and 'xhtml' not in ctype:
+                    file_data = resp.read()
+                    self.wfile.write(file_data)
+                    return
+
+                raw_bytes = resp.read()
+                charset = 'utf-8'
 m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
 if m_cs:
 charset = m_cs.group(1)
 content = raw_bytes.decode(charset, errors='ignore')
-m_page_t = re.search(r'<title[^>]>(.?)', content, flags=re.DOTALL | re.IGNORECASE)
-p_title = re.sub(r'<[^>]+>', '', m_page_t.group(1)).strip() if m_page_t else final_url
-add_history(p_title, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
-content = re.sub(r'<script.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
-content = re.sub(r'<style.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
-content = re.sub(r'<svg.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
-content = re.sub(r'<iframe.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
-content = re.sub(r'<link[^>]+rel=["']stylesheet["'][^>]*>', '', content, flags=re.IGNORECASE)
-if cfg['mute'] == '1':
-content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
-if cfg['noimg'] == '1':
-content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
-else:
-enc_ref = urllib.parse.quote(final_url, safe='')
-def proxy_img(m):
-src = m.group(1).strip()
-if src.startswith('data:'):
-return f'src="{src}" style="max-width:100%; height:auto;"'
-full_src = urllib.parse.urljoin(final_url, src)
-enc_src = urllib.parse.quote(full_src, safe='')
-return f'src="/img?url={enc_src}&ref={enc_ref}" style="max-width:100%; height:auto;"'
-content = re.sub(r'src="\'["']', proxy_img, content, flags=re.IGNORECASE)
-enc_curr_ref = urllib.parse.quote(final_url, safe='')
-def fix_link(m):
-href = m.group(1).strip()
-if href.startswith(('javascript:', 'mailto:', 'tel:', '#')):
-return f'href="{href}"'
-full_url = urllib.parse.urljoin(final_url, href)
-enc = urllib.parse.quote(full_url, safe='')
-return f'href="/?url={enc}&{cfg_qs(cfg)}&ref={enc_curr_ref}"'
-content = re.sub(r'href="\'["']', fix_link, content, flags=re.IGNORECASE)
-def fix_form(m):
-attrs = m.group(1)
-act_m = re.search(r'action="\'["']', attrs, flags=re.IGNORECASE)
-meth_m = re.search(r'method="\'["']', attrs, flags=re.IGNORECASE)
-raw_act = act_m.group(1) if act_m else ''
-method = (meth_m.group(1) if meth_m else 'get').lower()
-full_act = urllib.parse.urljoin(final_url, raw_act)
-if method == 'post':
-enc_act = urllib.parse.quote(full_act, safe='')
-return f''
-return f'{hidden_inputs(cfg)}'
-content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
-page = f"""
+    m_page_t = re.search(r'<title[^>]*>(.*?)</title>', content, flags=re.DOTALL | re.IGNORECASE)
+    p_title = re.sub(r'<[^>]+>', '', m_page_t.group(1)).strip() if m_page_t else final_url
+    add_history(p_title, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
+
+    content = re.sub(r'<script.*?>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
+    content = re.sub(r'<style.*?>.*?</style>', '', content, flags=re.DOTALL | re.IGNORECASE)
+    content = re.sub(r'<svg.*?>.*?</svg>', '', content, flags=re.DOTALL | re.IGNORECASE)
+    content = re.sub(r'<iframe.*?>.*?</iframe>', '', content, flags=re.DOTALL | re.IGNORECASE)
+    content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
+
+    if cfg['mute'] == '1':
+        content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
+
+    if cfg['noimg'] == '1':
+        content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
+    else:
+        enc_ref = urllib.parse.quote(final_url, safe='')
+        def proxy_img(m):
+            src = m.group(1).strip()
+            if src.startswith('data:'):
+                return f'src="{src}" style="max-width:100%; height:auto;"'
+            full_src = urllib.parse.urljoin(final_url, src)
+            enc_src = urllib.parse.quote(full_src, safe='')
+            return f'src="/img?url={enc_src}&ref={enc_ref}" style="max-width:100%; height:auto;"'
+        content = re.sub(r'src=["\']([^"\']+)["\']', proxy_img, content, flags=re.IGNORECASE)
+
+    enc_curr_ref = urllib.parse.quote(final_url, safe='')
+    def fix_link(m):
+        href = m.group(1).strip()
+        if href.startswith(('javascript:', 'mailto:', 'tel:', '#')):
+            return f'href="{href}"'
+        full_url = urllib.parse.urljoin(final_url, href)
+        enc = urllib.parse.quote(full_url, safe='')
+        return f'href="/?url={enc}&{cfg_qs(cfg)}&ref={enc_curr_ref}"'
+    content = re.sub(r'href=["\']([^"\']+)["\']', fix_link, content, flags=re.IGNORECASE)
+
+    def fix_form(m):
+        attrs = m.group(1)
+        act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+        meth_m = re.search(r'method=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+        raw_act = act_m.group(1) if act_m else ''
+        method = (meth_m.group(1) if meth_m else 'get').lower()
+        full_act = urllib.parse.urljoin(final_url, raw_act)
+        if method == 'post':
+            enc_act = urllib.parse.quote(full_act, safe='')
+            return f'<form action="/?url={enc_act}&{cfg_qs(cfg)}&ref={enc_curr_ref}" method="post">'
+        return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}">{hidden_inputs(cfg)}'
+    content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
+
+    page = f"""<!DOCTYPE html>
 {theme_css(cfg)}{render_nav(cfg, final_url)}
 {content}
 """
