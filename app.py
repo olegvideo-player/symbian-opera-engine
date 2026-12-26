@@ -320,11 +320,14 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         if not is_domain(target_url):
             target_url = build_url("https", "mojeek.com", "/search", {"q": target_url})
         elif not target_url.startswith(('http://', 'https://')):
-            target_url = 'https://' + target_url
+            target_url = 'https://' + target_url        req_headers = dict(HEADERS)
+     if "vk.com" in target_url:
+         req_headers['User-Agent'] = 'Opera/9.80 (J2ME/MIDP; Opera Mini/7.1.32052/35.5706; U; ru) Presto/2.8.119 Version/11.10'
+
         target_url = target_url.replace("://vk.com", "://m." + "vk.com")
 
         try:
-            req = urllib.request.Request(target_url, data=post_data, headers=HEADERS)
+            req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
             with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
                 final_url = resp.geturl()
                 ctype = resp.headers.get('Content-Type', '')
