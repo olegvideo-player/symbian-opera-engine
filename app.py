@@ -99,7 +99,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             title = json.loads('"' + title.replace('"', '\\"') + '"')
                         except Exception:
                             pass
-                        img_raw = "https://ytimg.com" + "/vi/" + vid + "/mqdefault.jpg"
+                        img_raw = "https://i." + "ytimg.com" + "/vi/" + vid + "/mqdefault.jpg"
                         thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
@@ -144,16 +144,22 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(b"No video ID")
                 return
 
-            embed_url = "https://youtube-nocookie.com" + "/embed/" + vid
+            img_raw = "https://i." + "ytimg.com" + "/vi/" + vid + "/hqdefault.jpg"
+            thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
             yt_direct = "https://youtube.com" + "/watch?v=" + vid
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
                 <div style="padding:8px;">
-                    <iframe width="100%" height="230" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe>
+                    <div style="position:relative; background:#000; text-align:center;">
+                        <img src="{thumb}" style="width:100%; max-height:230px; opacity:0.85;">
+                    </div>
+                    <p style="font-size:12px; color:#444; margin:8px 0;">
+                        Напрямую в браузере встраиваемый плеер YouTube блокируется провайдером без обхода DPI (ByeDPI / VPN).
+                    </p>
                     <div style="margin:10px 0;">
-                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#333; color:#fff; padding:8px 12px; text-decoration:none; font-size:12px; border-radius:4px;">Открыть в YouTube</a>
+                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:10px 14px; text-decoration:none; font-weight:bold; border-radius:4px;">Открыть в YouTube / NewPipe</a>
                     </div>
                     <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
                 </div>
