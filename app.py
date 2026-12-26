@@ -49,6 +49,11 @@ def is_domain(text):
         return True
     return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?$', t))
 
+def yt_thumb(vid, quality="mqdefault.jpg"):
+    host = "i." + "ytimg.com"
+    raw = build_url("https", host, f"/vi/{vid}/{quality}")
+    return "/img?url=" + urllib.parse.quote(raw, safe='')
+
 def render_nav(curr_url="", no_img="0", kb="1"):
     toggle_img = '0' if no_img == '1' else '1'
     enc_curr = urllib.parse.quote(curr_url, safe='')
@@ -157,8 +162,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             ch_id = m_ch.group(2)
                             ch_html = f'<div style="font-size:11px; margin-top:4px;">Канал: <a href="/yt_channel?id={ch_id}&kb={kb}" style="color:#0055cc; font-weight:bold;">{ch_name}</a></div>'
 
-                        img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/mqdefault.jpg")
-                        thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
+                        thumb = yt_thumb(vid, "mqdefault.jpg")
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
                             <a href="/yt_watch?v={vid}&kb={kb}" style="text-decoration:none; color:#111;">
@@ -194,6 +198,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
+        # Страница канала YouTube: аватарка, подписчики, описание и видео
         if parsed.path == '/yt_channel':
             cid = params.get('id', [''])[0].strip()
             self.send_response(200)
@@ -204,17 +209,50 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(b"No channel ID")
                 return
 
+            author_name = cid
+            subs_text = ""
+            desc_text = ""
+            avatar_proxy = ""
+
+            try:
+                ch_url = build_url("https", "youtube.com", f"/channel/{cid}")
+                ch_html = opener.open(urllib.request.Request(ch_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+                
+                m_name = re.search(r'<meta property="og:title" content="([^"]+)"', ch_html)
+                if m_name:
+                    author_name = m_name.group(1)
+
+                m_ava = re.search(r'<meta property="og:image" content="([^"]+)"', ch_html)
+                if m_ava:
+                    avatar_proxy = "/img?url=" + urllib.parse.quote(m_ava.group(1), safe='')
+
+                m_desc = re.search(r'<meta property="og:description" content="([^"]*)"', ch_html)
+                if m_desc:
+                    desc_text = m_desc.group(1)
+
+                m_subs = re.search(r'"subscriberCountText":\{"simpleText":"([^"]+)"\}', ch_html)
+                if not m_subs:
+                    m_subs = re.search(r'"content":"([^"]*(?:подписчик|subscriber)[^"]*)"', ch_html, re.IGNORECASE)
+                if m_subs:
+                    try:
+                        subs_text = json.loads('"' + m_subs.group(1).replace('"', '\\"') + '"')
+                    except Exception:
+                        subs_text = m_subs.group(1)
+            except Exception:
+                pass
+
             try:
                 rss_url = build_url("https", "youtube.com", "/feeds/videos.xml", {"channel_id": cid})
                 xml_data = opener.open(rss_url, timeout=10).read().decode('utf-8', errors='ignore')
-                m_author = re.search(r'<author>\s*<name>([^<]+)</name>', xml_data)
-                author_name = m_author.group(1) if m_author else cid
+                if author_name == cid:
+                    m_author = re.search(r'<author>\s*<name>([^<]+)</name>', xml_data)
+                    if m_author:
+                        author_name = m_author.group(1)
                 entries = re.findall(r'<entry>.*?<yt:videoId>([^<]+)</yt:videoId>.*?<title>([^<]+)</title>', xml_data, flags=re.DOTALL)
 
                 vids_html = ""
                 for vid, title in entries:
-                    img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/mqdefault.jpg")
-                    thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
+                    thumb = yt_thumb(vid, "mqdefault.jpg")
                     vids_html += f"""
                     <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
                         <a href="/yt_watch?v={vid}&kb={kb}" style="text-decoration:none; color:#111;">
@@ -223,13 +261,21 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                         </a>
                     </div>
                     """
+
+                ava_img = f'<img src="{avatar_proxy}" width="54" height="54" align="left" style="margin-right:10px; border-radius:50%; border:2px solid #fff;">' if avatar_proxy else ''
+                subs_html = f'<div style="font-size:12px; color:#ccc; margin-top:2px;">{subs_text}</div>' if subs_text else ''
+                desc_html = f'<div style="padding:8px; background:#f4f4f4; border-bottom:1px solid #ccc; font-size:12px; color:#333;">{desc_text}</div>' if desc_text else ''
+
                 html = f"""<!DOCTYPE html>
                 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{author_name}</title></head>
                 <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                     {render_nav("", "0", kb)}
-                    <div style="padding:8px; background:#222; color:#fff;">
-                        <b>Канал: {author_name}</b>
+                    <div style="padding:10px; background:#222; color:#fff; overflow:hidden;">
+                        {ava_img}
+                        <div style="font-weight:bold; font-size:15px; padding-top:4px;">{author_name}</div>
+                        {subs_html}
                     </div>
+                    {desc_html}
                     <div style="padding:8px;">{vids_html or '<p>Видео не найдены</p>'}</div>
                 </body></html>"""
                 self.wfile.write(html.encode('utf-8'))
@@ -390,7 +436,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 return
 
         if not is_domain(target_url):
-            target_url = build_url("https", "google.com", "/search", {"q": target_url, "gbv": "1"})
+            target_url = build_url("https", "www.google.com", "/search", {"q": target_url, "gbv": "1"})
         elif not target_url.startswith(('http://', 'https://')):
             target_url = 'https://' + target_url
 
