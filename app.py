@@ -557,7 +557,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 ch_link = '—'
 
             mute_q = {"mute": "1"} if cfg['mute'] == '1' else {}
-            embed_url = build_url("https", "youtube-nocookie.com", f"/embed/{vid}", mute_q)
+            embed_url = "https://www." + "youtube-nocookie.com" + "/embed/" + vid + ("?mute=1" if cfg['mute'] == '1' else "")
+ 
             yt_direct = build_url("https", "youtube.com", "/watch", {"v": vid})
             html = f"""<!DOCTYPE html>
             <html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title>{theme_css(cfg)}</head>
