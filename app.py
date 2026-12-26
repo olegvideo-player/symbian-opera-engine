@@ -1,0 +1,210 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.request
+import urllib.parse
+import re
+import ssl
+import os
+
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+
+HEADERS = {
+    'User-Agent': 'SymbianOperaProxy/1.0 (https://github.com; contact@symbian.local) Python-urllib/3.12',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8',
+    'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8'
+}
+
+SPEED_DIAL = [
+    ("Википедия RU", "https://wikipedia.org"),
+    ("Поиск DDG", "https://duckduckgo.com"),
+    ("Хабр", "https://habr.com"),
+    ("Trashbox", "https://trashbox.ru"),
+    ("GitHub", "https://github.com"),
+    ("Погода", "https://wttr.in"),
+    ("Новости", "https://lenta.ru"),
+    ("YouTube (Invidious)", "https://yewtu.be"),
+    ("Проверка IP", "https://httpbin.org"),
+]
+
+class OperaMiniEngine(BaseHTTPRequestHandler):
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        params = urllib.parse.parse_qs(parsed.query)
+
+        if parsed.path == '/img':
+            img_url = params.get('url', [''])[0].strip()
+            ref_url = params.get('ref', [''])[0].strip()
+            if not img_url:
+                self.send_response(404)
+                self.end_headers()
+                return
+            try:
+                img_headers = dict(HEADERS)
+                if ref_url:
+                    img_headers['Referer'] = ref_url
+                req = urllib.request.Request(img_url, headers=img_headers)
+                with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
+                    ctype = resp.headers.get('Content-Type', 'image/jpeg')
+                    img_data = resp.read()
+                self.send_response(200)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Length', str(len(img_data)))
+                self.end_headers()
+                self.wfile.write(img_data)
+            except Exception:
+                self.send_response(404)
+                self.end_headers()
+            return
+
+        target_url = params.get('url', [''])[0].strip()
+        no_img = params.get('noimg', ['0'])[0]
+
+        if not target_url and 'form_action' in params:
+            action = params.get('form_action', [''])[0]
+            extra = {k: v[0] for k, v in params.items() if k not in ('form_action', 'noimg')}
+            sep = '&' if '?' in action else '?'
+            target_url = action + (sep + urllib.parse.urlencode(extra) if extra else '')
+
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.end_headers()
+
+        if not target_url:
+            tiles = ""
+            for idx, (title, link) in enumerate(SPEED_DIAL):
+                enc = urllib.parse.quote(link, safe='')
+                tiles += f'''
+                <td width="33%" align="center" style="padding:4px;">
+                    <a href="/?url={enc}&noimg={no_img}" style="display:block; background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px 4px; text-decoration:none; color:#222; font-weight:bold; font-size:12px;">
+                        <div style="color:#cc0000; font-size:16px; margin-bottom:4px;">[O]</div>
+                        {title}
+                    </a>
+                </td>'''
+                if (idx + 1) % 3 == 0:
+                    tiles += "</tr><tr>"
+
+            html = f"""<!DOCTYPE html>
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Opera Mini Symbian Cloud</title>
+            </head>
+            <body style="margin:0; padding:0; font-family:sans-serif; background:#e5e5e5; color:#111;">
+                <div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
+                    <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)</div>
+                    <form action="/" method="get" style="margin:0;">
+                        <input type="text" name="url" placeholder="Введите адрес или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
+                        <input type="hidden" name="noimg" value="{no_img}">
+                        <input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;">
+                    </form>
+                </div>
+                <div style="padding:6px; background:#d0d0d0; font-size:11px; border-bottom:1px solid #aaa;">
+                    Облачный режим: <b>ВКЛ</b> | 
+                    Картинки: <a href="/?noimg={'0' if no_img=='1' else '1'}" style="color:#cc0000; font-weight:bold;">
+                        {'Отключены (Включить)' if no_img=='1' else 'Включены (Отключить)'}
+                    </a>
+                </div>
+                <div style="padding:6px;">
+                    <table width="100%" cellspacing="0" cellpadding="0">
+                        <tr>{tiles}</tr>
+                    </table>
+                </div>
+            </body>
+            </html>"""
+            self.wfile.write(html.encode('utf-8'))
+            return
+
+        if '.' not in target_url or ' ' in target_url:
+            q = urllib.parse.quote(target_url)
+            target_url = f"https://duckduckgo.com{q}"
+        elif not target_url.startswith('http'):
+            target_url = 'https://' + target_url
+
+        try:
+            req = urllib.request.Request(target_url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
+                final_url = resp.geturl()
+                ctype = resp.headers.get('Content-Type', '')
+
+                if 'text/html' not in ctype and 'xhtml' not in ctype:
+                    file_data = resp.read()
+                    self.send_response(200)
+                    self.send_header('Content-Type', ctype)
+                    self.send_header('Content-Length', str(len(file_data)))
+                    self.end_headers()
+                    self.wfile.write(file_data)
+                    return
+
+                content = resp.read().decode('utf-8', errors='ignore')
+
+            content = re.sub(r'<script.*?>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
+            content = re.sub(r'<style.*?>.*?</style>', '', content, flags=re.DOTALL | re.IGNORECASE)
+            content = re.sub(r'<svg.*?>.*?</svg>', '', content, flags=re.DOTALL | re.IGNORECASE)
+            content = re.sub(r'<iframe.*?>.*?</iframe>', '', content, flags=re.DOTALL | re.IGNORECASE)
+            content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
+
+            if no_img == '1':
+                content = re.sub(r'<img[^>]*>', '[ФОТО]', content, flags=re.IGNORECASE)
+            else:
+                enc_ref = urllib.parse.quote(final_url, safe='')
+                def proxy_img(m):
+                    src = m.group(1).strip()
+                    if src.startswith('data:'):
+                        return f'src="{src}" style="max-width:100%; height:auto;"'
+                    full_src = urllib.parse.urljoin(final_url, src)
+                    enc_src = urllib.parse.quote(full_src, safe='')
+                    return f'src="/img?url={enc_src}&ref={enc_ref}" style="max-width:100%; height:auto;"'
+                content = re.sub(r'src=["\']([^"\']+)["\']', proxy_img, content, flags=re.IGNORECASE)
+
+            def fix_link(m):
+                href = m.group(1).strip()
+                if href.startswith(('javascript:', 'mailto:', 'tel:', '#')):
+                    return f'href="{href}"'
+                full_url = urllib.parse.urljoin(final_url, href)
+                enc = urllib.parse.quote(full_url, safe='')
+                return f'href="/?url={enc}&noimg={no_img}"'
+            content = re.sub(r'href=["\']([^"\']+)["\']', fix_link, content, flags=re.IGNORECASE)
+
+            def fix_form(m):
+                attrs = m.group(1)
+                act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+                raw_act = act_m.group(1) if act_m else ''
+                full_act = urllib.parse.urljoin(final_url, raw_act)
+                return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}"><input type="hidden" name="noimg" value="{no_img}">'
+            content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
+
+            toggle_img = '0' if no_img == '1' else '1'
+            enc_curr = urllib.parse.quote(final_url, safe='')
+            nav = f"""
+            <div style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
+                <a href="/?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[Меню]</a>
+                <a href="/?url={enc_curr}&noimg={toggle_img}" style="color:#fff; text-decoration:none; background:#333; padding:3px 6px; border-radius:3px; margin-left:4px;">
+                    {'Вкл. фото' if no_img=='1' else 'Без фото'}
+                </a>
+                <form action="/" method="get" style="margin-top:5px;">
+                    <input type="text" name="url" value="{final_url}" style="width:75%; padding:4px; font-size:12px;">
+                    <input type="hidden" name="noimg" value="{no_img}">
+                    <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
+                </form>
+            </div>
+            <div style="font-family:sans-serif; font-size:14px; line-height:1.4; padding:6px; background:#fff; color:#111;">
+            """
+            content = nav + content + "</div>"
+            self.wfile.write(content.encode('utf-8'))
+
+        except Exception as e:
+            err = f"""
+            <div style="font-family:sans-serif; padding:15px;">
+                <h3 style="color:#cc0000;">Не удалось открыть страницу</h3>
+                <p>Адрес: {target_url}</p>
+                <p>Причина: {e}</p>
+                <a href="/" style="background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none;">На главную</a>
+            </div>"""
+            self.wfile.write(err.encode('utf-8'))
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 8080))
+    print(f"Cloud Engine запущен на порту {port}")
+    ThreadingHTTPServer(('0.0.0.0', port), OperaMiniEngine).serve_forever()
