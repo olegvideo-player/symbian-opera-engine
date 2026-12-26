@@ -1,8 +1,4 @@
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import urllib.request
-import urllib.parse
-import re
-import ssl
+
 import os
 
 ctx = ssl.create_default_context()
@@ -204,7 +200,4 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             </div>"""
             self.wfile.write(err.encode('utf-8'))
 
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 8080))
-    print(f"Cloud Engine запущен на порту {port}")
-    ThreadingHTTPServer(('0.0.0.0', port), OperaMiniEngine).serve_forever()
+if 
