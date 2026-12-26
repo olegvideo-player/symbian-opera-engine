@@ -16,17 +16,18 @@ HEADERS = {
     'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8'
 }
 
-SPEED_DIAL = [
-    ("Поиск Web", "/search"),
-    ("YouTube Lite", "/yt"),
-    ("Википедия RU", "https://wikipedia.org"),
-    ("ВКонтакте", "https://vk.com"),
+SYMBIAN_UA = 'Mozilla/5.0 (SymbianOS/9.4; U; Series60/5.0 Nokia5800d-1/60.0.003; Profile/MIDP-2.1 Configuration/CLDC-1.1 ) AppleWebKit/525 (KHTML, like Gecko) Version/3.0 BrowserNG/7.2.5.2'
 
+SPEED_DIAL = [
+    ("YouTube Lite", "/yt"),
+    ("Поиск Web", "/search"),
+    ("Google Lite", "https://google.com"),
+    ("Википедия RU", "https://wikipedia.org"),
     ("Trashbox", "https://trashbox.ru"),
+    ("4PDA Форум", "https://4pda.to"),
     ("GitHub", "https://github.com"),
     ("Хабр", "https://habr.com"),
     ("Новости", "https://lenta.ru"),
-    ("Проверка IP", "https://httpbin.org"),
 ]
 
 def build_url(scheme, netloc, path, query_dict=None):
@@ -52,7 +53,7 @@ def render_nav(curr_url="", no_img="0"):
         <a href="/yt" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[YouTube]</a>
         {extra_btn}
         <form action="/" method="get" style="margin-top:5px;">
-            <input type="text" name="url" value="{curr_url}" placeholder="Введите URL (vk.com) или запрос..." style="width:75%; padding:4px; font-size:12px;">
+            <input type="text" name="url" value="{curr_url}" placeholder="Введите URL (google.com) или запрос..." style="width:75%; padding:4px; font-size:12px;">
             <input type="hidden" name="noimg" value="{no_img}">
             <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
         </form>
@@ -107,11 +108,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         if parsed.path == '/search':
             q = params.get('q', [''])[0].strip()
-            engine = params.get('eng', ['mojeek'])[0]
+            engine = params.get('eng', ['google'])[0]
             no_img = params.get('noimg', ['0'])[0]
 
             if q:
-                # Если в поиск ввели адрес сайта (например vk.com) — открываем сайт напрямую
                 if is_domain(q):
                     self.process_page(q, no_img)
                     return
@@ -124,7 +124,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
                 else:
-                    target = build_url("https", "mojeek.com", "/search", {"q": q})
+                    target = build_url("https", "google.com", "/search", {"q": q, "gbv": "1"})
                 self.process_page(target, no_img)
                 return
 
@@ -139,13 +139,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     <div style="background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px;">
                         <h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">Ручной поиск / Переход по URL</h3>
                         <form action="/search" method="get">
-                            <input type="text" name="q" placeholder="Введите запрос или адрес (vk.com)..." style="width:94%; padding:7px; margin-bottom:8px; border:1px solid #999; font-size:14px;">
+                            <input type="text" name="q" placeholder="Введите запрос или адрес сайта..." style="width:94%; padding:7px; margin-bottom:8px; border:1px solid #999; font-size:14px;">
                             <div style="margin-bottom:10px; font-size:13px;">
                                 Поисковик:
                                 <select name="eng" style="padding:4px;">
-                                    <option value="mojeek">Mojeek Web (Весь интернет, без капчи)</option>
+                                    <option value="google">Google Lite (Классический HTML)</option>
                                     <option value="wiki">Википедия RU (Статьи)</option>
-                                    <option value="yt">YouTube Lite (Видео)</option>
+                                    <option value="yt">YouTube Lite (Видео и каналы)</option>
                                 </select>
                             </div>
                             <input type="hidden" name="noimg" value="{no_img}">
@@ -157,6 +157,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
+        # YouTube Lite: поиск видео и каналов
         if parsed.path == '/yt':
             q = params.get('q', [''])[0].strip()
             self.send_response(200)
@@ -170,16 +171,32 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     req = urllib.request.Request(search_url, headers=HEADERS)
                     raw_html = urllib.request.urlopen(req, timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
                     
-                    matches = re.findall(r'"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"\}', raw_html)
+                    blocks = raw_html.split('"videoRenderer":')[1:]
                     seen = set()
-                    for vid, title in matches:
+                    for blk in blocks:
+                        m_vid = re.search(r'\{"videoId":"([a-zA-Z0-9_-]{11})"', blk)
+                        m_title = re.search(r'"title":\{"runs":\[\{"text":"([^"]+)"\}', blk)
+                        m_ch = re.search(r'"ownerText":\{"runs":\[\{"text":"([^"]+)","navigationEndpoint":\{.*?"browseId":"(UC[a-zA-Z0-9_-]+)"', blk)
+                        if not m_vid or not m_title:
+                            continue
+                        vid = m_vid.group(1)
                         if vid in seen:
                             continue
                         seen.add(vid)
                         try:
-                            title = json.loads('"' + title.replace('"', '\\"') + '"')
+                            title = json.loads('"' + m_title.group(1).replace('"', '\\"') + '"')
                         except Exception:
-                            pass
+                            title = m_title.group(1)
+
+                        ch_html = ""
+                        if m_ch:
+                            try:
+                                ch_name = json.loads('"' + m_ch.group(1).replace('"', '\\"') + '"')
+                            except Exception:
+                                ch_name = m_ch.group(1)
+                            ch_id = m_ch.group(2)
+                            ch_html = f'<div style="font-size:11px; margin-top:4px;">Канал: <a href="/yt_channel?id={ch_id}" style="color:#0055cc; font-weight:bold;">{ch_name}</a></div>'
+
                         img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/mqdefault.jpg")
                         thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                         results_html += f"""
@@ -188,6 +205,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                                 <img src="{thumb}" width="120" align="left" style="margin-right:8px; border:1px solid #999;">
                                 <div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div>
                             </a>
+                            {ch_html}
                         </div>
                         """
                         if len(seen) >= 12:
@@ -197,16 +215,16 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 except Exception as e:
                     results_html = f"<p style='color:red;'>Ошибка поиска YouTube: {e}</p>"
             else:
-                results_html = "<p style='color:#555;'>Введите запрос сверху для поиска видео на YouTube.</p>"
+                results_html = "<p style='color:#555;'>Введите запрос сверху для поиска роликов и каналов.</p>"
 
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
                 <div style="padding:8px; background:#f2f2f2; border-bottom:1px solid #ccc;">
-                    <b style="color:#cc0000;">YouTube Lite (Cloud Proxy)</b>
+                    <b style="color:#cc0000;">YouTube Lite (Видео и Каналы)</b>
                     <form action="/yt" method="get" style="margin-top:5px;">
-                        <input type="text" name="q" value="{q}" placeholder="Поиск видео на YouTube..." style="width:72%; padding:5px;">
+                        <input type="text" name="q" value="{q}" placeholder="Поиск видео или канала..." style="width:72%; padding:5px;">
                         <input type="submit" value="Найти" style="width:22%; padding:5px; background:#cc0000; color:#fff; border:none; font-weight:bold;">
                     </form>
                 </div>
@@ -215,6 +233,51 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
+        # Страница канала YouTube (через официальный XML/RSS-фид канала)
+        if parsed.path == '/yt_channel':
+            cid = params.get('id', [''])[0].strip()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+
+            if not cid:
+                self.wfile.write(b"No channel ID")
+                return
+
+            try:
+                rss_url = build_url("https", "youtube.com", "/feeds/videos.xml", {"channel_id": cid})
+                xml_data = urllib.request.urlopen(rss_url, timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
+                m_author = re.search(r'<author>\s*<name>([^<]+)</name>', xml_data)
+                author_name = m_author.group(1) if m_author else cid
+                entries = re.findall(r'<entry>.*?<yt:videoId>([^<]+)</yt:videoId>.*?<title>([^<]+)</title>', xml_data, flags=re.DOTALL)
+
+                vids_html = ""
+                for vid, title in entries:
+                    img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/mqdefault.jpg")
+                    thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
+                    vids_html += f"""
+                    <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
+                        <a href="/yt_watch?v={vid}" style="text-decoration:none; color:#111;">
+                            <img src="{thumb}" width="120" align="left" style="margin-right:8px; border:1px solid #999;">
+                            <div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div>
+                        </a>
+                    </div>
+                    """
+                html = f"""<!DOCTYPE html>
+                <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{author_name}</title></head>
+                <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
+                    {render_nav()}
+                    <div style="padding:8px; background:#222; color:#fff;">
+                        <b>Канал: {author_name}</b>
+                    </div>
+                    <div style="padding:8px;">{vids_html or '<p>Видео не найдены</p>'}</div>
+                </body></html>"""
+                self.wfile.write(html.encode('utf-8'))
+            except Exception as e:
+                self.wfile.write(f"{render_nav()}<p>Ошибка загрузки канала: {e}</p>".encode('utf-8'))
+            return
+
+        # Страница просмотра ролика (описание, статистика, канал, плеер)
         if parsed.path == '/yt_watch':
             vid = params.get('v', [''])[0].strip()
             self.send_response(200)
@@ -225,21 +288,51 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(b"No video ID")
                 return
 
-            img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/hqdefault.jpg")
-            thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
+            title = f"Видео {vid}"
+            views = ""
+            ch_link = ""
+            desc = ""
+            try:
+                watch_url = build_url("https", "youtube.com", "/watch", {"v": vid})
+                page_html = urllib.request.urlopen(urllib.request.Request(watch_url, headers=HEADERS), timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
+                m_t = re.search(r'"title":"([^"]+)","lengthSeconds"', page_html)
+                if m_t:
+                    title = json.loads('"' + m_t.group(1).replace('"', '\\"') + '"')
+                m_v = re.search(r'"viewCount":"(\d+)"', page_html)
+                if m_v:
+                    views = f"Просмотров: {int(m_v.group(1)):,}".replace(",", " ")
+                m_c = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]+)".*?"author":"([^"]+)"', page_html)
+                if m_c:
+                    ch_name = json.loads('"' + m_c.group(2).replace('"', '\\"') + '"')
+                    ch_link = f'<a href="/yt_channel?id={m_c.group(1)}" style="color:#0055cc; font-weight:bold;">{ch_name}</a>'
+                m_d = re.search(r'"shortDescription":"([^"]*)"', page_html)
+                if m_d:
+                    desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
+            except Exception:
+                pass
+
+            embed_url = build_url("https", "youtube-nocookie.com", f"/embed/{vid}")
             yt_direct = build_url("https", "youtube.com", "/watch", {"v": vid})
             html = f"""<!DOCTYPE html>
-            <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
+            <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title></head>
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
                 <div style="padding:8px;">
-                    <div style="background:#000; text-align:center;">
-                        <img src="{thumb}" style="width:100%; max-height:230px;">
+                    <iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe>
+                    <h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3>
+                    <div style="font-size:12px; color:#555; margin-bottom:6px;">
+                        Автор: {ch_link or 'Неизвестен'} | {views}
                     </div>
-                    <div style="margin:10px 0;">
-                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:10px 14px; text-decoration:none; font-weight:bold; border-radius:4px;">Открыть в YouTube</a>
+                    <div style="background:#f5f5f5; padding:6px; border:1px solid #ddd; font-size:11px; color:#444; margin-bottom:8px;">
+                        Примечание: лайки и отправка комментариев недоступны без авторизации Google (ограничение API). Для просмотра видео без VPN используй ByeDPI на телефоне или кнопку ниже.
                     </div>
-                    <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
+                    <div style="margin:8px 0;">
+                        <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">Открыть в приложении YouTube</a>
+                    </div>
+                    <div style="font-size:12px; color:#222; border-top:1px solid #ccc; padding-top:8px; margin-top:8px;">
+                        {desc}
+                    </div>
+                    <div style="margin-top:12px;"><a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a></div>
                 </div>
             </body></html>"""
             self.wfile.write(html.encode('utf-8'))
@@ -283,7 +376,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 <div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
                     <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)</div>
                     <form action="/" method="get" style="margin:0;">
-                        <input type="text" name="url" placeholder="Введите URL (vk.com) или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
+                        <input type="text" name="url" placeholder="Введите URL (google.com) или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
                         <input type="hidden" name="noimg" value="{no_img}">
                         <input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;">
                     </form>
@@ -318,13 +411,15 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 return
 
         if not is_domain(target_url):
-            target_url = build_url("https", "mojeek.com", "/search", {"q": target_url})
+            target_url = build_url("https", "google.com", "/search", {"q": target_url, "gbv": "1"})
         elif not target_url.startswith(('http://', 'https://')):
-            target_url = 'https://' + target_url        req_headers = dict(HEADERS)
-     if "vk.com" in target_url:
-         req_headers['User-Agent'] = 'Opera/9.80 (J2ME/MIDP; Opera Mini/7.1.32052/35.5706; U; ru) Presto/2.8.119 Version/11.10'
+            target_url = 'https://' + target_url
 
-        target_url = target_url.replace("://vk.com", "://m." + "vk.com")
+        req_headers = dict(HEADERS)
+        if "google." in target_url:
+            req_headers['User-Agent'] = SYMBIAN_UA
+            if "/search" in target_url and "gbv=" not in target_url:
+                target_url += ("&" if "?" in target_url else "?") + "gbv=1"
 
         try:
             req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
@@ -337,7 +432,12 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     self.wfile.write(file_data)
                     return
 
-                content = resp.read().decode('utf-8', errors='ignore')
+                raw_bytes = resp.read()
+                charset = 'utf-8'
+                m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
+                if m_cs:
+                    charset = m_cs.group(1)
+                content = raw_bytes.decode(charset, errors='ignore')
 
             content = re.sub(r'<script.*?>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
             content = re.sub(r'<style.*?>.*?</style>', '', content, flags=re.DOTALL | re.IGNORECASE)
