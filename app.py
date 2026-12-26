@@ -57,7 +57,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
             return
-
         if parsed.path == '/history':
             if params.get('clear', ['0'])[0] == '1':
                 HISTORY_LIST.clear()
@@ -68,11 +67,14 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             for item in HISTORY_LIST:
                 badge = "🔍" if item['kind'] == 'search' else ("▶" if item['kind'] == 'yt' else "🌐")
                 items_html += f'<div style="border-bottom:1px solid #888; padding:8px 0;"><span style="font-size:11px; opacity:0.6;">[{item["time"]}] {badge}</span> <a href="{item["url"]}" style="font-weight:bold; text-decoration:none;">{item["title"]}</a></div>'
+            if not items_html:
+                items_html = f'<p style="opacity:0.7;">{t["hist_empty"]}</p>'
             clear_btn = f'<a href="/history?clear=1&{cfg_qs(cfg)}" style="display:inline-block; background:#333; color:#fff; padding:6px 10px; text-decoration:none; border-radius:4px; font-size:12px; margin-bottom:8px;">{t["hist_clear"]}</a>' if HISTORY_LIST else ''
-            html = f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["hist_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:10px;"><h3 style="margin:0 0 8px 0; color:#cc0000; font-size:16px;">🕒 {t["hist_title"]}</h3>{clear_btn}{items_html or f"<p style=\'opacity:0.7;\'>{t[\'hist_empty\']}</p>"}</div></body></html>'
+            html = f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["hist_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:10px;"><h3 style="margin:0 0 8px 0; color:#cc0000; font-size:16px;">🕒 {t["hist_title"]}</h3>{clear_btn}{items_html}</div></body></html>'
             self.wfile.write(html.encode('utf-8'))
             return
 
+        e="border-bottom:1px solid #888; padding:8px 0;"><span style="font-size:11px; opacity:0.6;">[{item["time"]}] {badge}</span> <a href="{item["url"]}" style="font-weight:
         if parsed.path == '/search_home':
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
