@@ -7,7 +7,7 @@ import os
 import json
 import subprocess
 
-subprocess.call(["pip", "install", "-q", "yt-dlp"])
+subprocess.call(["pip", "install", "-q", "-U", "yt-dlp"])
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
@@ -47,6 +47,26 @@ def render_nav(curr_url="", no_img="0"):
         </form>
     </div>
     """
+
+def get_yt_stream_url(vid):
+    yt_url = "https://youtube.com" + vid
+    # Пробуем несколько клиентов yt-dlp, которые чаще всего проходят без капчи с облачных IP
+    clients = ["ios", "tv_embedded", "mweb", "android"]
+    for cl in clients:
+        try:
+            cmd = [
+                "yt-dlp",
+                "--no-check-certificates",
+                "--extractor-args", f"youtube:player_client={cl}",
+                "-f", "18/best[ext=mp4]/best",
+                "-g", yt_url
+            ]
+            out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=15).decode('utf-8').strip()
+            if out and out.startswith("http"):
+                return out.split('\n')[0]
+        except Exception:
+            continue
+    return None
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -102,7 +122,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             title = json.loads('"' + title.replace('"', '\\"') + '"')
                         except Exception:
                             pass
-                        img_raw = "https://ytimg.com" + "/vi/" + vid + "/mqdefault.jpg"
+                        img_raw = "https://i." + "ytimg.com" + vid + "/mqdefault.jpg"
                         thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
@@ -148,7 +168,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 return
 
             proxy_stream = "/yt_stream?v=" + vid
-            img_raw = "https://ytimg.com" + "/vi/" + vid + "/hqdefault.jpg"
+            img_raw = "https://i." + "ytimg.com" + vid + "/hqdefault.jpg"
             thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
@@ -161,26 +181,41 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     <div style="margin:10px 0;">
                         <a href="{proxy_stream}" style="display:inline-block; background:#cc0000; color:#fff; padding:10px 14px; text-decoration:none; font-weight:bold; border-radius:4px;">Смотреть / Скачать MP4 (360p)</a>
                     </div>
+                    <p style="font-size:11px; color:#555;">Если ролик не стартует с облачного IP Render, YouTube заблокировал серверный поток — тогда можно запустить движок локально в Termux.</p>
                     <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
                 </div>
             </body></html>"""
             self.wfile.write(html.encode('utf-8'))
             return
 
+        # Потоковое проксирование видео (чтобы не было привязки к IP сервера Render)
         if parsed.path == '/yt_stream':
             vid = params.get('v', [''])[0].strip()
-            try:
-                yt_url = "https://youtube.com" + "/watch?v=" + vid
-                cmd = ["yt-dlp", "--extractor-args", "youtube:player_client=android", "-f", "18/best[ext=mp4]/best", "-g", yt_url]
-                stream_url = subprocess.check_output(cmd, timeout=35).decode('utf-8').strip().split('\n')[0]
-                self.send_response(302)
-                self.send_header('Location', stream_url)
-                self.end_headers()
-            except Exception as e:
-                self.send_response(500)
+            stream_url = get_yt_stream_url(vid)
+            if not stream_url:
+                self.send_response(502)
                 self.send_header('Content-Type', 'text/plain; charset=utf-8')
                 self.end_headers()
-                self.wfile.write(f"Ошибка потока: {e}".encode('utf-8'))
+                self.wfile.write("YouTube заблокировал выдачу потока для IP-адреса облачного сервера Render.".encode('utf-8'))
+                return
+            try:
+                req_headers = {'User-Agent': 'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)'}
+                if 'Range' in self.headers:
+                    req_headers['Range'] = self.headers['Range']
+                req = urllib.request.Request(stream_url, headers=req_headers)
+                with urllib.request.urlopen(req, timeout=20, context=ctx) as resp:
+                    self.send_response(resp.status)
+                    for h in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'):
+                        if h in resp.headers:
+                            self.send_header(h, resp.headers[h])
+                    self.end_headers()
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+            except Exception:
+                pass
             return
 
         target_url = params.get('url', [''])[0].strip()
@@ -250,7 +285,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         if '.' not in target_url or ' ' in target_url:
             q = urllib.parse.quote(target_url)
-            target_url = "https://duckduckgo.com" + "/html/?q=" + q
+            target_url = "https://duckduckgo.com" + q
         elif not target_url.startswith('http'):
             target_url = 'https://' + target_url
 
