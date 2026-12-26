@@ -6,6 +6,7 @@ import re
 import ssl
 import os
 import json
+import time
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
@@ -25,13 +26,33 @@ HEADERS = {
 
 SYMBIAN_UA = 'Mozilla/5.0 (SymbianOS/9.4; U; Series60/5.0 Nokia5800d-1/60.0.003; Profile/MIDP-2.1 Configuration/CLDC-1.1 ) AppleWebKit/525 (KHTML, like Gecko) Version/3.0 BrowserNG/7.2.5.2'
 
+# История поиска и открытых страниц (хранится в памяти сервера до 30 записей)
+HISTORY_LIST = []
+
+def add_history(title, url, kind="web"):
+    if not url or "/settings" in url or "/history" in url or "/img" in url:
+        return
+    clean_t = (title or url).strip()[:70]
+    for item in list(HISTORY_LIST):
+        if item['url'] == url:
+            HISTORY_LIST.remove(item)
+    HISTORY_LIST.insert(0, {
+        'title': clean_t,
+        'url': url,
+        'kind': kind,
+        'time': time.strftime("%H:%M")
+    })
+    if len(HISTORY_LIST) > 30:
+        HISTORY_LIST.pop()
+
 LANGS = {
     'ru': {
-        'menu': 'Меню', 'yt': 'YouTube', 'settings': 'Настройки',
-        'url_ph': 'Введите URL (google.com) или запрос...',
+        'menu': 'Меню', 'yt': 'YouTube', 'hist': 'История', 'settings': 'Настройки',
+        'url_ph': 'Введите URL (4pda.to) или запрос...',
         'bottom_ph': 'Нажмите для ввода адреса или поиска...',
         'find': 'Найти', 'img_on': 'Вкл. фото', 'img_off': 'Без фото',
         'set_title': 'Настройки браузера', 'lang_lbl': 'Язык интерфейса',
+        'search_lbl': 'Поисковая система по умолчанию',
         'theme_lbl': 'Тема оформления', 'theme_auto': 'Системная',
         'theme_light': 'Белая (Светлая)', 'theme_dark': 'Тёмная',
         'sound_lbl': 'Звук на страницах', 'sound_on': 'Включён', 'sound_off': 'Выключен (Без звука)',
@@ -42,14 +63,17 @@ LANGS = {
         'yt_ph': 'Поиск видео или канала...', 'yt_hint': 'Введите запрос сверху для поиска роликов и каналов.',
         'author': 'Автор', 'views': 'Просмотров', 'open_yt': 'Открыть в приложении YouTube',
         'back_search': 'Назад к поиску', 'channel': 'Канал', 'err_page': 'Не удалось открыть страницу',
-        'sd': ["YouTube Lite", "Google Lite", "Википедия", "Trashbox", "4PDA Форум", "GitHub", "Хабр", "Новости", "Погода"]
+        'comments_lbl': 'Комментарии к видео', 'no_comments': 'Комментарии скрыты или не загрузились.',
+        'hist_title': 'История поиска и посещений', 'hist_empty': 'История пока пуста.', 'hist_clear': 'Очистить историю',
+        'sd': ["YouTube Lite", "Поиск Web", "Википедия", "Trashbox", "4PDA Форум", "GitHub", "Хабр", "Новости", "Погода"]
     },
     'en': {
-        'menu': 'Menu', 'yt': 'YouTube', 'settings': 'Settings',
-        'url_ph': 'Enter URL (google.com) or search...',
+        'menu': 'Menu', 'yt': 'YouTube', 'hist': 'History', 'settings': 'Settings',
+        'url_ph': 'Enter URL (4pda.to) or search...',
         'bottom_ph': 'Tap to enter URL or search...',
         'find': 'Search', 'img_on': 'Images ON', 'img_off': 'No Images',
         'set_title': 'Browser Settings', 'lang_lbl': 'Interface Language',
+        'search_lbl': 'Default Search Engine',
         'theme_lbl': 'Color Theme', 'theme_auto': 'System Default',
         'theme_light': 'White (Light)', 'theme_dark': 'Dark Mode',
         'sound_lbl': 'Page Audio / Sound', 'sound_on': 'Enabled', 'sound_off': 'Muted (Off)',
@@ -60,14 +84,17 @@ LANGS = {
         'yt_ph': 'Search videos or channels...', 'yt_hint': 'Enter a query above to search videos and channels.',
         'author': 'Author', 'views': 'Views', 'open_yt': 'Open in YouTube App',
         'back_search': 'Back to search', 'channel': 'Channel', 'err_page': 'Failed to load page',
-        'sd': ["YouTube Lite", "Google Lite", "Wikipedia", "Trashbox", "4PDA Forum", "GitHub", "Habr", "News", "Weather"]
+        'comments_lbl': 'Video Comments', 'no_comments': 'Comments are disabled or unavailable.',
+        'hist_title': 'Search & Browsing History', 'hist_empty': 'History is empty.', 'hist_clear': 'Clear History',
+        'sd': ["YouTube Lite", "Web Search", "Wikipedia", "Trashbox", "4PDA Forum", "GitHub", "Habr", "News", "Weather"]
     },
     'es': {
-        'menu': 'Menú', 'yt': 'YouTube', 'settings': 'Ajustes',
-        'url_ph': 'Introduce URL (google.com) o busca...',
+        'menu': 'Menú', 'yt': 'YouTube', 'hist': 'Historial', 'settings': 'Ajustes',
+        'url_ph': 'Introduce URL (4pda.to) o busca...',
         'bottom_ph': 'Toca para escribir URL o buscar...',
         'find': 'Buscar', 'img_on': 'Con fotos', 'img_off': 'Sin fotos',
         'set_title': 'Ajustes del navegador', 'lang_lbl': 'Idioma de interfaz',
+        'search_lbl': 'Buscador predeterminado',
         'theme_lbl': 'Tema de color', 'theme_auto': 'Del sistema',
         'theme_light': 'Blanco (Claro)', 'theme_dark': 'Oscuro',
         'sound_lbl': 'Sonido en páginas', 'sound_on': 'Activado', 'sound_off': 'Silenciado (Off)',
@@ -78,35 +105,27 @@ LANGS = {
         'yt_ph': 'Buscar vídeos o canales...', 'yt_hint': 'Escribe arriba para buscar vídeos y canales.',
         'author': 'Autor', 'views': 'Vistas', 'open_yt': 'Abrir en app YouTube',
         'back_search': 'Volver a buscar', 'channel': 'Canal', 'err_page': 'No se pudo cargar la página',
-        'sd': ["YouTube Lite", "Google Lite", "Wikipedia", "Trashbox", "Foro 4PDA", "GitHub", "Habr", "Noticias", "Clima"]
+        'comments_lbl': 'Comentarios del vídeo', 'no_comments': 'Comentarios desactivados o no disponibles.',
+        'hist_title': 'Historial de búsqueda y navegación', 'hist_empty': 'El historial está vacío.', 'hist_clear': 'Borrar historial',
+        'sd': ["YouTube Lite", "Buscar Web", "Wikipedia", "Trashbox", "Foro 4PDA", "GitHub", "Habr", "Noticias", "Clima"]
     }
 }
 
 SPEED_DIAL_URLS = [
-    "/yt", "https://google.com", "https://wikipedia.org",
+    "/yt", "/search_home", "https://wikipedia.org",
     "https://trashbox.ru", "https://4pda.to", "https://github.com",
     "https://habr.com", "https://lenta.ru", "https://wttr.in"
 ]
 
-# Фирменные логотипы для каждой из 9 плиток экспресс-панели
 SPEED_DIAL_ICONS = [
-    # 0. YouTube Lite: красная иконка с белым треугольником Play
     '<div style="width:42px; height:30px; background:#ff0000; border-radius:7px; margin:0 auto 6px auto; line-height:30px; text-align:center;"><span style="color:#ffffff; font-size:15px; margin-left:2px;">&#9654;</span></div>',
-    # 1. Google Lite: цветная иконка G
-    '<div style="width:32px; height:32px; background:#ffffff; border:2px solid #4285F4; border-radius:50%; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:19px; color:#4285F4;">G</div>',
-    # 2. Википедия: классическая антиква W
+    '<div style="width:32px; height:32px; background:#ffffff; border:2px solid #4285F4; border-radius:50%; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#4285F4;">&#128269;</div>',
     '<div style="width:32px; height:32px; background:#f8f9fa; border:2px solid #a2a9b1; border-radius:6px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-family:Georgia,serif; font-weight:bold; font-size:18px; color:#111111;">W</div>',
-    # 3. Trashbox: синий квадрат с белой T
     '<div style="width:32px; height:32px; background:#1e88e5; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#ffffff;">T</div>',
-    # 4. 4PDA Форум: фирменный синий значок 4PDA
     '<div style="width:42px; height:30px; background:#0072bc; border-radius:6px; margin:0 auto 6px auto; line-height:30px; text-align:center; font-weight:bold; font-size:13px; color:#ffffff; letter-spacing:-0.5px;">4PDA</div>',
-    # 5. GitHub: тёмный круг с белым кодом/октокотом
     '<div style="width:32px; height:32px; background:#24292e; border:2px solid #6e7681; border-radius:50%; margin:0 auto 5px auto; line-height:30px; text-align:center; font-weight:bold; font-size:14px; color:#ffffff;">&lt;/&gt;</div>',
-    # 6. Хабр: фирменный серо-голубой квадрат H
     '<div style="width:32px; height:32px; background:#65a3be; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#ffffff;">H</div>',
-    # 7. Новости: красный новостной значок N
     '<div style="width:32px; height:32px; background:#d32f2f; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:17px; color:#ffffff;">&#9776;</div>',
-    # 8. Погода: жёлтое солнце на голубом фоне
     '<div style="width:32px; height:32px; background:#29b6f6; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-size:19px; color:#ffee58;">&#9728;</div>',
 ]
 
@@ -114,8 +133,12 @@ def get_cfg(params):
     lang = params.get('lang', ['ru'])[0]
     if lang not in LANGS:
         lang = 'ru'
+    se = params.get('se', ['ddg'])[0]
+    if se not in ('ddg', 'google', 'yandex', 'wiki'):
+        se = 'ddg'
     return {
         'lang': lang,
+        'se': se,
         'theme': params.get('theme', ['auto'])[0],
         'mute': params.get('mute', ['0'])[0],
         'noimg': params.get('noimg', ['0'])[0],
@@ -138,7 +161,7 @@ def is_domain(text):
         return False
     if t.startswith(('http://', 'https://')):
         return True
-    return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?$', t))
+    return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?\$', t))
 
 def yt_thumb(vid, quality="mqdefault.jpg"):
     host = "i." + "ytimg.com"
@@ -191,7 +214,8 @@ def render_nav(cfg, curr_url=""):
     <div translate="no" style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
         <a href="/?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[{t['menu']}]</a>
         <a href="/yt?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[{t['yt']}]</a>
-        <a href="/settings?{cfg_qs(cfg)}&back={enc_curr}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[⚙ {t['settings']}]</a>
+        <a href="/history?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[{t['hist']}]</a>
+        <a href="/settings?{cfg_qs(cfg)}&back={enc_curr}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[⚙]</a>
         {extra_btn}
         <form action="/" method="get" style="margin-top:5px;">
             <input type="text" name="url" value="{curr_url}" {kb_attr} placeholder="{t['url_ph']}" style="width:75%; padding:4px; font-size:12px;">
@@ -200,6 +224,118 @@ def render_nav(cfg, curr_url=""):
         </form>
     </div>
     """
+
+# Встроенный парсер поисковой выдачи (DuckDuckGo HTML / Google / Яндекс / Википедия) без блокировок и капчи
+def fetch_search_results(query, engine, cfg):
+    t = LANGS[cfg['lang']]
+    results = []
+    used_name = {"ddg": "DuckDuckGo", "google": "Google Lite", "yandex": "Яндекс", "wiki": "Википедия"}.get(engine, "Поиск")
+
+    if engine == 'wiki':
+        api_url = build_url("https", f"{cfg['lang']}.wikipedia.org", "/w/api.php", {
+            "action": "opensearch", "search": query, "limit": "12", "namespace": "0", "format": "json"
+        })
+        raw = opener.open(urllib.request.Request(api_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+        data = json.loads(raw)
+        titles, descs, links = data[1], data[2], data[3]
+        for i in range(len(titles)):
+            m_url = links[i].replace(".wikipedia.org", ".m.wikipedia.org")
+            results.append((titles[i], m_url, descs[i]))
+        return used_name, results
+
+    # Для Google, Яндекса и DuckDuckGo используем надёжный HTML-поток без JS-капчи
+    try:
+        if engine == 'google':
+            # Пробуем Startpage (анонимная выдача Google без капчи) или DDG
+            sp_url = build_url("https", "startpage.com", "/sp/search", {"query": query, "language": cfg['lang']})
+            req = urllib.request.Request(sp_url, headers=HEADERS)
+            html = opener.open(req, timeout=10).read().decode('utf-8', errors='ignore')
+            blocks = re.findall(r'<a[^>]+class="[^"]*result-link[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
+            for href, raw_t in blocks:
+                if not href.startswith("http") or "startpage.com" in href:
+                    continue
+                clean_t = re.sub(r'<[^>]+>', '', raw_t).strip()
+                if clean_t:
+                    results.append((clean_t, href, ""))
+                if len(results) >= 12:
+                    break
+    except Exception:
+        pass
+
+    # Если Startpage/Google вернул пусто или выбран DDG / Яндекс — берём чистую выдачу DuckDuckGo HTML (поддерживает и рунет, и мир)
+    if not results:
+        try:
+            ddg_q = f"{query} site:.ru" if engine == 'yandex' else query
+            ddg_url = build_url("https", "duckduckgo.com", "/html/", {"q": ddg_q})
+            req = urllib.request.Request(ddg_url, headers=HEADERS)
+            html = opener.open(req, timeout=12).read().decode('utf-8', errors='ignore')
+            items = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
+            for href, raw_t, raw_s in items:
+                if "uddg=" in href:
+                    qs = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+                    href = qs.get("uddg", [href])[0]
+                if not href.startswith("http"):
+                    continue
+                clean_t = re.sub(r'<[^>]+>', '', raw_t).strip()
+                clean_s = re.sub(r'<[^>]+>', '', raw_s).strip()
+                results.append((clean_t, href, clean_s))
+                if len(results) >= 12:
+                    break
+        except Exception:
+            pass
+
+    return used_name, results
+
+# Загрузка комментариев к видео YouTube через внутренний Innertube API
+def fetch_yt_comments(vid, page_html):
+    comments = []
+    try:
+        m_key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', page_html)
+        m_tok = re.search(r'"continuationCommand":\{"token":"([^"]+)"', page_html)
+        if not m_key or not m_tok:
+            return comments
+        api_key = m_key.group(1)
+        token = m_tok.group(1)
+        api_url = f"https://youtube.com{api_key}"
+        payload = json.dumps({
+            "context": {
+                "client": {"clientName": "WEB", "clientVersion": "2.20240501.00.00", "hl": "ru"}
+            },
+            "continuation": token
+        }).encode('utf-8')
+        req = urllib.request.Request(api_url, data=payload, headers={
+            'Content-Type': 'application/json',
+            'User-Agent': HEADERS['User-Agent']
+        })
+        resp_raw = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
+        data = json.loads(resp_raw)
+
+        # Ищем commentEntityPayload (новый формат комментариев YouTube)
+        mutations = data.get("frameworkUpdates", {}).get("entityBatchUpdate", {}).get("mutations", [])
+        for mut in mutations:
+            ce = mut.get("payload", {}).get("commentEntityPayload")
+            if ce:
+                author = ce.get("author", {}).get("displayName", "User")
+                text = ce.get("properties", {}).get("content", {}).get("content", "")
+                likes = ce.get("toolbar", {}).get("likeCountNotliked", "")
+                if text:
+                    comments.append((author, text[:350], likes))
+                if len(comments) >= 15:
+                    break
+
+        # Если новый формат пуст — ищем старый commentRenderer в JSON
+        if not comments:
+            authors = re.findall(r'"authorText":\{"simpleText":"([^"]+)"\}', resp_raw)
+            texts = re.findall(r'"contentText":\{"runs":\[\{"text":"([^"]+)"\}', resp_raw)
+            for a, tx in zip(authors[:12], texts[:12]):
+                try:
+                    tx = json.loads('"' + tx.replace('"', '\\"') + '"')
+                except Exception:
+                    pass
+                comments.append((a, tx[:350], ""))
+    except Exception:
+        pass
+    return comments
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -251,6 +387,79 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
+        # Страница истории поиска и посещений
+        if parsed.path == '/history':
+            if params.get('clear', ['0'])[0] == '1':
+                HISTORY_LIST.clear()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+
+            items_html = ""
+            for item in HISTORY_LIST:
+                badge = "🔍" if item['kind'] == 'search' else ("▶" if item['kind'] == 'yt' else "🌐")
+                items_html += f"""
+                <div style="border-bottom:1px solid #888; padding:8px 0;">
+                    <span style="font-size:11px; opacity:0.6;">[{item['time']}] {badge}</span>
+                    <a href="{item['url']}" style="font-weight:bold; text-decoration:none; margin-left:4px;">{item['title']}</a>
+                </div>
+                """
+            if not items_html:
+                items_html = f"<p style='opacity:0.7;'>{t['hist_empty']}</p>"
+
+            clear_btn = f'<a href="/history?clear=1&{cfg_qs(cfg)}" style="display:inline-block; background:#333; color:#fff; padding:6px 10px; text-decoration:none; border-radius:4px; font-size:12px; margin-bottom:8px;">{t["hist_clear"]}</a>' if HISTORY_LIST else ''
+
+            html = f"""<!DOCTYPE html>
+            <html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t['hist_title']}</title>{theme_css(cfg)}</head>
+            <body translate="no" style="margin:0; font-family:sans-serif;">
+                {render_nav(cfg)}
+                <div class="page-box" style="padding:10px;">
+                    <h3 style="margin:0 0 8px 0; color:#cc0000; font-size:16px;">🕒 {t['hist_title']}</h3>
+                    {clear_btn}
+                    {items_html}
+                </div>
+            </body></html>"""
+            self.wfile.write(html.encode('utf-8'))
+            return
+
+        # Отдельная страница поиска (плитка "Поиск Web")
+        if parsed.path == '/search_home':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+            html = f"""<!DOCTYPE html>
+            <html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t['find']}</title>{theme_css(cfg)}</head>
+            <body translate="no" style="margin:0; font-family:sans-serif;">
+                {render_nav(cfg)}
+                <div style="padding:12px;">
+                    <div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;">
+                        <h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">🔍 {t['find']}</h3>
+                        <form action="/" method="get">
+                            <input type="text" name="url" {kb_attr} placeholder="{t['url_ph']}" style="width:94%; padding:7px; margin-bottom:8px; font-size:14px;">
+                            <div style="margin-bottom:10px; font-size:13px;">
+                                {t['search_lbl']}:
+                                <select name="se" style="padding:5px; width:100%; margin-top:4px;">
+                                    <option value="ddg" {'selected' if cfg['se']=='ddg' else ''}>DuckDuckGo Lite</option>
+                                    <option value="google" {'selected' if cfg['se']=='google' else ''}>Google Lite</option>
+                                    <option value="yandex" {'selected' if cfg['se']=='yandex' else ''}>Яндекс (Рунет)</option>
+                                    <option value="wiki" {'selected' if cfg['se']=='wiki' else ''}>Википедия RU</option>
+                                </select>
+                            </div>
+                            <input type="hidden" name="lang" value="{cfg['lang']}">
+                            <input type="hidden" name="theme" value="{cfg['theme']}">
+                            <input type="hidden" name="mute" value="{cfg['mute']}">
+                            <input type="hidden" name="noimg" value="{cfg['noimg']}">
+                            <input type="hidden" name="kb" value="{cfg['kb']}">
+                            <input type="hidden" name="font" value="{cfg['font']}">
+                            <input type="submit" value="{t['find']}" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;">
+                        </form>
+                    </div>
+                </div>
+            </body></html>"""
+            self.wfile.write(html.encode('utf-8'))
+            return
+
+        # Страница настроек (шестерёнка)
         if parsed.path == '/settings':
             back_url = params.get('back', [''])[0].strip()
             self.send_response(200)
@@ -275,6 +484,16 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                         <h3 style="margin:0 0 12px 0; color:#cc0000; font-size:16px;">⚙ {t['set_title']}</h3>
                         <form action="/" method="get">
                             <input type="hidden" name="url" value="{back_url}">
+
+                            <div style="margin-bottom:10px;">
+                                <div style="font-weight:bold; font-size:13px; margin-bottom:4px;">{t['search_lbl']}:</div>
+                                <select name="se" style="width:100%; padding:7px; font-size:14px;">
+                                    <option value="ddg" {sel('se', 'ddg')}>DuckDuckGo Lite</option>
+                                    <option value="google" {sel('se', 'google')}>Google Lite</option>
+                                    <option value="yandex" {sel('se', 'yandex')}>Яндекс (Yandex)</option>
+                                    <option value="wiki" {sel('se', 'wiki')}>Википедия (Wikipedia)</option>
+                                </select>
+                            </div>
 
                             <div style="margin-bottom:10px;">
                                 <div style="font-weight:bold; font-size:13px; margin-bottom:4px;">{t['lang_lbl']}:</div>
@@ -343,6 +562,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
             results_html = ""
             if q:
+                add_history(f"YouTube: {q}", f"/yt?q={urllib.parse.quote_plus(q)}&{cfg_qs(cfg)}", "yt")
                 try:
                     search_url = build_url("https", "youtube.com", "/results", {"search_query": q})
                     req = urllib.request.Request(search_url, headers=HEADERS)
@@ -452,6 +672,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
+            add_history(f"Канал: {author_name}", f"/yt_channel?id={cid}&{cfg_qs(cfg)}", "yt")
+
             try:
                 rss_url = build_url("https", "youtube.com", "/feeds/videos.xml", {"channel_id": cid})
                 xml_data = opener.open(rss_url, timeout=10).read().decode('utf-8', errors='ignore')
@@ -494,6 +716,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(f"{render_nav(cfg)}<p>Error: {e}</p>".encode('utf-8'))
             return
 
+        # Страница просмотра ролика + комментарии
         if parsed.path == '/yt_watch':
             vid = params.get('v', [''])[0].strip()
             self.send_response(200)
@@ -509,6 +732,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             ch_id = ""
             ch_name = ""
             desc = ""
+            comments_html = ""
             try:
                 watch_url = build_url("https", "youtube.com", "/watch", {"v": vid})
                 page_html = opener.open(urllib.request.Request(watch_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
@@ -544,8 +768,24 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 m_d = re.search(r'"shortDescription":"([^"]*)"', page_html)
                 if m_d:
                     desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
+
+                # Загружаем комментарии к ролику
+                comm_list = fetch_yt_comments(vid, page_html)
+                for c_author, c_text, c_likes in comm_list:
+                    like_badge = f" <span style='opacity:0.7;'>👍 {c_likes}</span>" if c_likes else ""
+                    comments_html += f"""
+                    <div style="border-bottom:1px solid #888; padding:6px 0; font-size:12px;">
+                        <div style="font-weight:bold; color:#cc0000;">{c_author}{like_badge}</div>
+                        <div style="margin-top:2px;">{c_text}</div>
+                    </div>
+                    """
             except Exception:
                 pass
+
+            add_history(title, f"/yt_watch?v={vid}&{cfg_qs(cfg)}", "yt")
+
+            if not comments_html:
+                comments_html = f"<div style='font-size:12px; opacity:0.7;'>{t['no_comments']}</div>"
 
             if ch_id and ch_name:
                 ch_link = f'<a href="/yt_channel?id={ch_id}&{cfg_qs(cfg)}" style="font-weight:bold; text-decoration:underline;">{ch_name}</a>'
@@ -556,9 +796,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             else:
                 ch_link = '—'
 
-            mute_q = {"mute": "1"} if cfg['mute'] == '1' else {}
             embed_url = "https://www." + "youtube-nocookie.com" + "/embed/" + vid + ("?mute=1" if cfg['mute'] == '1' else "")
- 
             yt_direct = build_url("https", "youtube.com", "/watch", {"v": vid})
             html = f"""<!DOCTYPE html>
             <html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title>{theme_css(cfg)}</head>
@@ -576,6 +814,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     <div style="font-size:12px; border-top:1px solid #888; padding-top:8px; margin-top:8px;">
                         {desc}
                     </div>
+                    <div style="margin-top:14px; border-top:2px solid #cc0000; padding-top:8px;">
+                        <b style="font-size:13px; color:#cc0000;">💬 {t['comments_lbl']}</b>
+                        <div style="margin-top:6px;">{comments_html}</div>
+                    </div>
                     <div style="margin-top:12px;"><a href="/yt?{cfg_qs(cfg)}" style="color:#cc0000;">&larr; {t['back_search']}</a></div>
                 </div>
             </body></html>"""
@@ -587,11 +829,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         if not target_url and 'form_action' in params:
             action = params.get('form_action', [''])[0]
-            extra = {k: v[0] for k, v in params.items() if k not in ('form_action', 'ref', 'lang', 'theme', 'mute', 'noimg', 'kb', 'font')}
+            extra = {k: v[0] for k, v in params.items() if k not in ('form_action', 'ref', 'lang', 'se', 'theme', 'mute', 'noimg', 'kb', 'font')}
             sep = '&' if '?' in action else '?'
             target_url = action + (sep + urllib.parse.urlencode(extra) if extra else '')
 
-        # Главная страница с фирменными логотипами сайтов
         if not target_url:
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -622,7 +863,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             </head>
             <body translate="no" style="margin:0; padding:0; font-family:sans-serif;">
                 <div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
-                    <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)</div>
+                    <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">
+                        Opera Mini Web Engine (Cloud)
+                        <a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">🕒 {t['hist']}</a>
+                    </div>
                     <form action="/" method="get" style="margin:0;">
                         <input type="text" name="url" {kb_attr} placeholder="{t['url_ph']}" style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
                         {hidden_inputs(cfg)}
@@ -676,96 +920,109 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}&{cfg_qs(cfg)}'>".encode('utf-8'))
                 return
 
+        # Если введён поисковый запрос (не домен) — используем выбранный в настройках поисковик без блокировок и капчи
         if not is_domain(target_url):
-            target_url = build_url("https", "www.google.com", "/search", {"q": target_url, "gbv": "1", "hl": cfg['lang']})
-        elif not target_url.startswith(('http://', 'https://')):
-            target_url = 'https://' + target_url
+            q_str = target_url
+            add_history(q_str, f"/?url={urllib.parse.quote(q_str)}&{cfg_qs(cfg)}", "search")
+            engine_name, res_list = fetch_search_results(q_str, cfg['se'], cfg)
 
-        req_headers = dict(HEADERS)
-        req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
-        if ref_url:
-            req_headers['Referer'] = ref_url
-        if "google." in target_url:
-            req_headers['User-Agent'] = SYMBIAN_UA
-            if "/search" in target_url and "gbv=" not in target_url:
-                target_url += ("&" if "?" in target_url else "?") + f"gbv=1&hl={cfg['lang']}"
-
-        try:
-            req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
-            with opener.open(req, timeout=15) as resp:
-                final_url = resp.geturl()
-                ctype = resp.headers.get('Content-Type', '')
-
-                if 'text/html' not in ctype and 'xhtml' not in ctype:
-                    file_data = resp.read()
-                    self.wfile.write(file_data)
-                    return
-
-                raw_bytes = resp.read()
-                charset = 'utf-8'
-                m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
-                if m_cs:
-                    charset = m_cs.group(1)
-                content = raw_bytes.decode(charset, errors='ignore')
-
-            content = re.sub(r'<script.*?>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
-            content = re.sub(r'<style.*?>.*?</style>', '', content, flags=re.DOTALL | re.IGNORECASE)
-            content = re.sub(r'<svg.*?>.*?</svg>', '', content, flags=re.DOTALL | re.IGNORECASE)
-            content = re.sub(r'<iframe.*?>.*?</iframe>', '', content, flags=re.DOTALL | re.IGNORECASE)
-            content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
-
-            if cfg['mute'] == '1':
-                content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
-
-            if cfg['noimg'] == '1':
-                content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
-            else:
-                enc_ref = urllib.parse.quote(final_url, safe='')
-                def proxy_img(m):
-                    src = m.group(1).strip()
-                    if src.startswith('data:'):
-                        return f'src="{src}" style="max-width:100%; height:auto;"'
-                    full_src = urllib.parse.urljoin(final_url, src)
-                    enc_src = urllib.parse.quote(full_src, safe='')
-                    return f'src="/img?url={enc_src}&ref={enc_ref}" style="max-width:100%; height:auto;"'
-                content = re.sub(r'src=["\']([^"\']+)["\']', proxy_img, content, flags=re.IGNORECASE)
-
-            enc_curr_ref = urllib.parse.quote(final_url, safe='')
-            def fix_link(m):
-                href = m.group(1).strip()
-                if href.startswith(('javascript:', 'mailto:', 'tel:', '#')):
-                    return f'href="{href}"'
-                full_url = urllib.parse.urljoin(final_url, href)
-                enc = urllib.parse.quote(full_url, safe='')
-                return f'href="/?url={enc}&{cfg_qs(cfg)}&ref={enc_curr_ref}"'
-            content = re.sub(r'href=["\']([^"\']+)["\']', fix_link, content, flags=re.IGNORECASE)
-
-            def fix_form(m):
-                attrs = m.group(1)
-                act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
-                meth_m = re.search(r'method=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
-                raw_act = act_m.group(1) if act_m else ''
-                method = (meth_m.group(1) if meth_m else 'get').lower()
-                full_act = urllib.parse.urljoin(final_url, raw_act)
-                if method == 'post':
-                    enc_act = urllib.parse.quote(full_act, safe='')
-                    return f'<form action="/?url={enc_act}&{cfg_qs(cfg)}&ref={enc_curr_ref}" method="post">'
-                return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}">{hidden_inputs(cfg)}'
-            content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
+            items_html = ""
+            for r_title, r_url, r_snip in res_list:
+                enc = urllib.parse.quote(r_url, safe='')
+                items_html += f"""
+                <div style="border-bottom:1px solid #888; padding:8px 0;">
+                    <a href="/?url={enc}&{cfg_qs(cfg)}" style="font-weight:bold; font-size:14px; text-decoration:none;">{r_title}</a>
+                    <div style="font-size:11px; color:#2e7d32; word-break:break-all;">{r_url}</div>
+                    <div style="font-size:12px; margin-top:3px; opacity:0.85;">{r_snip}</div>
+                </div>
+                """
+            if not items_html:
+                items_html = "<p>По вашему запросу ничего не найдено. Попробуйте сменить поисковую систему в настройках (⚙).</p>"
 
             page = f"""<!DOCTYPE html>
-            <html lang="{cfg['lang']}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">{theme_css(cfg)}</head>
-            <body translate="no" style="margin:0; font-family:sans-serif;">
-                {render_nav(cfg, final_url)}
-                <div class="page-box" style="line-height:1.4; padding:6px;">{content}</div>
-            </body></html>"""
+            <html lang="{cfg['lang']}
+">{q_str} - {engine_name}{theme_css(cfg)}
+{render_nav(cfg, q_str)}
+{engine_name}:
+{q_str}
+{items_html}
+</html>"""
             self.wfile.write(page.encode('utf-8'))
-
-        except Exception as e:
-            err = f"""<!DOCTYPE html><html lang="{cfg['lang']}"><head><meta charset="utf-8">{theme_css(cfg)}</head><body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:15px;"><h3 style="color:#cc0000;">{t['err_page']}</h3><p>{e}</p></div></body></html>"""
-            self.wfile.write(err.encode('utf-8'))
-
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 8080))
-    print(f"Cloud Engine запущен на порту {port}")
-    ThreadingHTTPServer(('0.0.0.0', port), OperaMiniEngine).serve_forever()
+            returnif not target_url.startswith(('http://', 'https://')):
+target_url = 'https://' + target_url
+req_headers = dict(HEADERS)
+req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
+if ref_url:
+req_headers['Referer'] = ref_url
+if "google." in target_url:
+req_headers['User-Agent'] = SYMBIAN_UA
+try:
+req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
+with opener.open(req, timeout=15) as resp:
+final_url = resp.geturl()
+ctype = resp.headers.get('Content-Type', '')
+if 'text/html' not in ctype and 'xhtml' not in ctype:
+file_data = resp.read()
+self.wfile.write(file_data)
+return
+raw_bytes = resp.read()
+charset = 'utf-8'
+m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
+if m_cs:
+charset = m_cs.group(1)
+content = raw_bytes.decode(charset, errors='ignore')
+m_page_t = re.search(r'<title[^>]>(.?)', content, flags=re.DOTALL | re.IGNORECASE)
+p_title = re.sub(r'<[^>]+>', '', m_page_t.group(1)).strip() if m_page_t else final_url
+add_history(p_title, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
+content = re.sub(r'<script.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
+content = re.sub(r'<style.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
+content = re.sub(r'<svg.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
+content = re.sub(r'<iframe.?>.?', '', content, flags=re.DOTALL | re.IGNORECASE)
+content = re.sub(r'<link[^>]+rel=["']stylesheet["'][^>]*>', '', content, flags=re.IGNORECASE)
+if cfg['mute'] == '1':
+content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
+if cfg['noimg'] == '1':
+content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
+else:
+enc_ref = urllib.parse.quote(final_url, safe='')
+def proxy_img(m):
+src = m.group(1).strip()
+if src.startswith('data:'):
+return f'src="{src}" style="max-width:100%; height:auto;"'
+full_src = urllib.parse.urljoin(final_url, src)
+enc_src = urllib.parse.quote(full_src, safe='')
+return f'src="/img?url={enc_src}&ref={enc_ref}" style="max-width:100%; height:auto;"'
+content = re.sub(r'src="\'["']', proxy_img, content, flags=re.IGNORECASE)
+enc_curr_ref = urllib.parse.quote(final_url, safe='')
+def fix_link(m):
+href = m.group(1).strip()
+if href.startswith(('javascript:', 'mailto:', 'tel:', '#')):
+return f'href="{href}"'
+full_url = urllib.parse.urljoin(final_url, href)
+enc = urllib.parse.quote(full_url, safe='')
+return f'href="/?url={enc}&{cfg_qs(cfg)}&ref={enc_curr_ref}"'
+content = re.sub(r'href="\'["']', fix_link, content, flags=re.IGNORECASE)
+def fix_form(m):
+attrs = m.group(1)
+act_m = re.search(r'action="\'["']', attrs, flags=re.IGNORECASE)
+meth_m = re.search(r'method="\'["']', attrs, flags=re.IGNORECASE)
+raw_act = act_m.group(1) if act_m else ''
+method = (meth_m.group(1) if meth_m else 'get').lower()
+full_act = urllib.parse.urljoin(final_url, raw_act)
+if method == 'post':
+enc_act = urllib.parse.quote(full_act, safe='')
+return f''
+return f'{hidden_inputs(cfg)}'
+content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
+page = f"""
+{theme_css(cfg)}{render_nav(cfg, final_url)}
+{content}
+"""
+self.wfile.write(page.encode('utf-8'))
+except Exception as e:
+    err = f"""<!DOCTYPE html><html lang="{cfg['lang']}"><head><meta charset="utf-8">{theme_css(cfg)}</head><body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:15px;"><h3 style="color:#cc0000;">{t['err_page']}</h3><p>{e}</p></div></body></html>"""
+    self.wfile.write(err.encode('utf-8'))
+if name == 'main':
+port = int(os.environ.get('PORT', 8080))
+print(f"Cloud Engine запущен на порту {port}")
+ThreadingHTTPServer(('0.0.0.0', port), OperaMiniEngine).serve_forever()
