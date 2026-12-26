@@ -198,7 +198,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        # Страница канала YouTube: аватарка, подписчики, описание и видео
         if parsed.path == '/yt_channel':
             cid = params.get('id', [''])[0].strip()
             self.send_response(200)
@@ -295,26 +294,56 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
             title = f"Видео {vid}"
             views = ""
-            ch_link = ""
+            ch_id = ""
+            ch_name = ""
             desc = ""
             try:
                 watch_url = build_url("https", "youtube.com", "/watch", {"v": vid})
                 page_html = opener.open(urllib.request.Request(watch_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
-                m_t = re.search(r'"title":"([^"]+)","lengthSeconds"', page_html)
+                
+                m_t = re.search(r'<meta name="title" content="([^"]+)"', page_html)
+                if not m_t:
+                    m_t = re.search(r'"title":"([^"]+)","lengthSeconds"', page_html)
                 if m_t:
-                    title = json.loads('"' + m_t.group(1).replace('"', '\\"') + '"')
+                    try:
+                        title = json.loads('"' + m_t.group(1).replace('"', '\\"') + '"')
+                    except Exception:
+                        title = m_t.group(1)
+
                 m_v = re.search(r'"viewCount":"(\d+)"', page_html)
                 if m_v:
                     views = f"Просмотров: {int(m_v.group(1)):,}".replace(",", " ")
-                m_c = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]+)".*?"author":"([^"]+)"', page_html)
-                if m_c:
-                    ch_name = json.loads('"' + m_c.group(2).replace('"', '\\"') + '"')
-                    ch_link = f'<a href="/yt_channel?id={m_c.group(1)}&kb={kb}" style="color:#0055cc; font-weight:bold;">{ch_name}</a>'
+
+                # Ищем ID канала и имя автора раздельно, чтобы всегда находились
+                m_cid = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]{20,})"', page_html)
+                if m_cid:
+                    ch_id = m_cid.group(1)
+
+                m_cname = re.search(r'<link itemprop="name" content="([^"]+)"', page_html)
+                if not m_cname:
+                    m_cname = re.search(r'"ownerChannelName":"([^"]+)"', page_html)
+                if not m_cname:
+                    m_cname = re.search(r'"author":"([^"]+)"', page_html)
+                if m_cname:
+                    try:
+                        ch_name = json.loads('"' + m_cname.group(1).replace('"', '\\"') + '"')
+                    except Exception:
+                        ch_name = m_cname.group(1)
+
                 m_d = re.search(r'"shortDescription":"([^"]*)"', page_html)
                 if m_d:
                     desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
             except Exception:
                 pass
+
+            if ch_id and ch_name:
+                ch_link = f'<a href="/yt_channel?id={ch_id}&kb={kb}" style="color:#0055cc; font-weight:bold; text-decoration:underline;">{ch_name}</a>'
+            elif ch_id:
+                ch_link = f'<a href="/yt_channel?id={ch_id}&kb={kb}" style="color:#0055cc; font-weight:bold; text-decoration:underline;">Перейти на канал</a>'
+            elif ch_name:
+                ch_link = f'<span style="color:#0055cc; font-weight:bold;">{ch_name}</span>'
+            else:
+                ch_link = 'Неизвестен'
 
             embed_url = build_url("https", "youtube-nocookie.com", f"/embed/{vid}")
             yt_direct = build_url("https", "youtube.com", "/watch", {"v": vid})
@@ -326,7 +355,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     <iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe>
                     <h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3>
                     <div style="font-size:12px; color:#555; margin-bottom:6px;">
-                        Автор: {ch_link or 'Неизвестен'} | {views}
+                        Автор: {ch_link} | {views}
                     </div>
                     <div style="margin:8px 0;">
                         <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">Открыть в приложении YouTube</a>
