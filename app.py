@@ -6,6 +6,7 @@ import ssl
 import os
 import json
 import subprocess
+
 subprocess.call(["pip", "install", "-q", "yt-dlp"])
 
 ctx = ssl.create_default_context()
@@ -13,8 +14,8 @@ ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
 
 HEADERS = {
-    'User-Agent': 'SymbianOperaProxy/1.0 (https://github.com; contact@symbian.local) Python-urllib/3.12',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8'
 }
 
@@ -78,7 +79,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
-        # 2. Встроенный YouTube Lite (поиск без JS)
+        # 2. Мгновенный поиск YouTube Lite (без таймаутов)
         if parsed.path == '/yt':
             q = params.get('q', [''])[0].strip()
             self.send_response(200)
@@ -88,29 +89,35 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             results_html = ""
             if q:
                 try:
-                    cmd = ["yt-dlp", "--dump-json", "--flat-playlist", f"ytsearch10:{q}"]
-                    out = subprocess.check_output(cmd, timeout=20).decode('utf-8', errors='ignore')
-                    for line in out.strip().split('\n'):
-                        if not line:
+                    search_url = f"https://youtube.com{urllib.parse.quote(q)}"
+                    req = urllib.request.Request(search_url, headers=HEADERS)
+                    raw_html = urllib.request.urlopen(req, timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
+                    
+                    # Вытаскиваем videoId и названия роликов напрямую из JSON-данных страницы
+                    matches = re.findall(r'"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"\}', raw_html)
+                    seen = set()
+                    for vid, title in matches:
+                        if vid in seen:
                             continue
-                        item = json.loads(line)
-                        vid = item.get('id', '')
-                        title = item.get('title', 'Без названия')
-                        uploader = item.get('uploader', '')
+                        seen.add(vid)
+                        title = title.encode('utf-8').decode('unicode_escape', errors='ignore')
                         thumb = f"/img?url={urllib.parse.quote(f'https://ytimg.com{vid}/mqdefault.jpg', safe='')}"
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
                             <a href="/yt_watch?v={vid}" style="text-decoration:none; color:#111;">
                                 <img src="{thumb}" width="120" align="left" style="margin-right:8px; border:1px solid #999;">
                                 <div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div>
-                                <div style="font-size:11px; color:#555; margin-top:4px;">Автор: {uploader}</div>
                             </a>
                         </div>
                         """
+                        if len(seen) >= 12:
+                            break
+                    if not results_html:
+                        results_html = "<p>Видео не найдены. Попробуй другой запрос.</p>"
                 except Exception as e:
                     results_html = f"<p style='color:red;'>Ошибка поиска YouTube: {e}</p>"
             else:
-                results_html = "<p style='color:#555;'>Введите запрос сверху, чтобы найти видео на YouTube без капчи и JS.</p>"
+                results_html = "<p style='color:#555;'>Введите запрос сверху — поиск работает мгновенно без капчи и JS.</p>"
 
             html = f"""<!DOCTYPE html>
             <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
@@ -139,49 +146,40 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(b"No video ID")
                 return
 
-            try:
-                yt_url = f"https://youtube.com{vid}"
-                cmd = ["yt-dlp", "-f", "18/best[ext=mp4]/best", "--dump-json", yt_url]
-                info = json.loads(subprocess.check_output(cmd, timeout=25).decode('utf-8'))
-                title = info.get('title', 'Видео')
-                desc = (info.get('description', '') or '')[:300]
-                stream_url = info.get('url', '')
-                proxy_stream = f"/yt_stream?v={vid}"
-
-                html = f"""<!DOCTYPE html>
-                <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title></head>
-                <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
-                    {render_nav()}
-                    <div style="padding:8px;">
-                        <h3 style="margin:4px 0; font-size:15px;">{title}</h3>
-                        <video controls width="100%" preload="metadata" style="background:#000; max-height:240px;">
-                            <source src="{proxy_stream}" type="video/mp4">
-                        </video>
-                        <div style="margin:8px 0;">
-                            <a href="{proxy_stream}" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px;">Смотреть / Скачать MP4 (360p)</a>
-                        </div>
-                        <p style="font-size:12px; color:#444;">{desc}...</p>
-                        <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
+            proxy_stream = f"/yt_stream?v={vid}"
+            thumb = f"/img?url={urllib.parse.quote(f'https://ytimg.com{vid}/hqdefault.jpg', safe='')}"
+            html = f"""<!DOCTYPE html>
+            <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
+            <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
+                {render_nav()}
+                <div style="padding:8px;">
+                    <video controls poster="{thumb}" width="100%" preload="none" style="background:#000; max-height:240px;">
+                        <source src="{proxy_stream}" type="video/mp4">
+                    </video>
+                    <div style="margin:10px 0;">
+                        <a href="{proxy_stream}" style="display:inline-block; background:#cc0000; color:#fff; padding:10px 14px; text-decoration:none; font-weight:bold; border-radius:4px;">Смотреть / Скачать MP4 (360p)</a>
                     </div>
-                </body></html>"""
-                self.wfile.write(html.encode('utf-8'))
-            except Exception as e:
-                err = f"{render_nav()}<div style='padding:10px;'><h3>Не удалось загрузить ролик</h3><p>{e}</p><a href='/yt'>Назад</a></div>"
-                self.wfile.write(err.encode('utf-8'))
+                    <a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a>
+                </div>
+            </body></html>"""
+            self.wfile.write(html.encode('utf-8'))
             return
 
-        # 4. Потоковая передача видеопотока через прокси
+        # 4. Получение прямой ссылки на поток через Android-клиент yt-dlp
         if parsed.path == '/yt_stream':
             vid = params.get('v', [''])[0].strip()
             try:
                 yt_url = f"https://youtube.com{vid}"
-                stream_url = subprocess.check_output(["yt-dlp", "-f", "18/best[ext=mp4]/best", "-g", yt_url], timeout=20).decode('utf-8').strip()
+                cmd = ["yt-dlp", "--extractor-args", "youtube:player_client=android", "-f", "18/best[ext=mp4]/best", "-g", yt_url]
+                stream_url = subprocess.check_output(cmd, timeout=35).decode('utf-8').strip().split('\n')[0]
                 self.send_response(302)
                 self.send_header('Location', stream_url)
                 self.end_headers()
-            except Exception:
+            except Exception as e:
                 self.send_response(500)
+                self.send_header('Content-Type', 'text/plain; charset=utf-8')
                 self.end_headers()
+                self.wfile.write(f"Ошибка потока: {e}".encode('utf-8'))
             return
 
         # 5. Основной браузерный движок
