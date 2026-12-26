@@ -20,13 +20,25 @@ SPEED_DIAL = [
     ("Поиск Web", "/search"),
     ("YouTube Lite", "/yt"),
     ("Википедия RU", "https://wikipedia.org"),
-    ("Хабр", "https://habr.com"),
+    ("ВКонтакте", "https://vk.com"),
     ("Trashbox", "https://trashbox.ru"),
     ("GitHub", "https://github.com"),
-    ("Погода", "https://wttr.in"),
+    ("Хабр", "https://habr.com"),
     ("Новости", "https://lenta.ru"),
     ("Проверка IP", "https://httpbin.org"),
 ]
+
+def build_url(scheme, netloc, path, query_dict=None):
+    q = urllib.parse.urlencode(query_dict) if query_dict else ""
+    return urllib.parse.urlunparse((scheme, netloc, path, "", q, ""))
+
+def is_domain(text):
+    t = text.strip().lower()
+    if ' ' in t:
+        return False
+    if t.startswith(('http://', 'https://')):
+        return True
+    return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?$', t))
 
 def render_nav(curr_url="", no_img="0"):
     toggle_img = '0' if no_img == '1' else '1'
@@ -39,7 +51,7 @@ def render_nav(curr_url="", no_img="0"):
         <a href="/yt" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[YouTube]</a>
         {extra_btn}
         <form action="/" method="get" style="margin-top:5px;">
-            <input type="text" name="url" value="{curr_url}" placeholder="Введите URL (site.ru) или запрос..." style="width:75%; padding:4px; font-size:12px;">
+            <input type="text" name="url" value="{curr_url}" placeholder="Введите URL (vk.com) или запрос..." style="width:75%; padding:4px; font-size:12px;">
             <input type="hidden" name="noimg" value="{no_img}">
             <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
         </form>
@@ -92,22 +104,26 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
-        # Отдельная страница ручного поиска
         if parsed.path == '/search':
             q = params.get('q', [''])[0].strip()
-            engine = params.get('eng', ['ddg'])[0]
+            engine = params.get('eng', ['mojeek'])[0]
             no_img = params.get('noimg', ['0'])[0]
 
             if q:
+                # Если в поиск ввели адрес сайта (например vk.com) — открываем сайт напрямую
+                if is_domain(q):
+                    self.process_page(q, no_img)
+                    return
+
                 if engine == 'wiki':
-                    target = "https://wikipedia.org" + "/w/index.php?search=" + urllib.parse.quote_plus(q)
+                    target = build_url("https", "ru.m.wikipedia.org", "/w/index.php", {"search": q})
                 elif engine == 'yt':
                     self.send_response(302)
                     self.send_header('Location', '/yt?q=' + urllib.parse.quote_plus(q))
                     self.end_headers()
                     return
                 else:
-                    target = "https://duckduckgo.com" + "/lite/?q=" + urllib.parse.quote_plus(q)
+                    target = build_url("https", "mojeek.com", "/search", {"q": q})
                 self.process_page(target, no_img)
                 return
 
@@ -120,19 +136,19 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 {render_nav("", no_img)}
                 <div style="padding:12px;">
                     <div style="background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px;">
-                        <h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">Ручной поиск в интернете</h3>
+                        <h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">Ручной поиск / Переход по URL</h3>
                         <form action="/search" method="get">
-                            <input type="text" name="q" placeholder="Что ищем?" style="width:94%; padding:7px; margin-bottom:8px; border:1px solid #999; font-size:14px;">
+                            <input type="text" name="q" placeholder="Введите запрос или адрес (vk.com)..." style="width:94%; padding:7px; margin-bottom:8px; border:1px solid #999; font-size:14px;">
                             <div style="margin-bottom:10px; font-size:13px;">
                                 Поисковик:
                                 <select name="eng" style="padding:4px;">
-                                    <option value="ddg">DuckDuckGo Lite (Весь интернет)</option>
+                                    <option value="mojeek">Mojeek Web (Весь интернет, без капчи)</option>
                                     <option value="wiki">Википедия RU (Статьи)</option>
                                     <option value="yt">YouTube Lite (Видео)</option>
                                 </select>
                             </div>
                             <input type="hidden" name="noimg" value="{no_img}">
-                            <input type="submit" value="Найти" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;">
+                            <input type="submit" value="Перейти / Найти" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;">
                         </form>
                     </div>
                 </div>
@@ -149,9 +165,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             results_html = ""
             if q:
                 try:
-                    yt_host = "https://youtube.com"
-                    yt_path = "/results?search_query=" + urllib.parse.quote_plus(q)
-                    req = urllib.request.Request(yt_host + yt_path, headers=HEADERS)
+                    search_url = build_url("https", "youtube.com", "/results", {"search_query": q})
+                    req = urllib.request.Request(search_url, headers=HEADERS)
                     raw_html = urllib.request.urlopen(req, timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
                     
                     matches = re.findall(r'"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"\}', raw_html)
@@ -164,7 +179,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             title = json.loads('"' + title.replace('"', '\\"') + '"')
                         except Exception:
                             pass
-                        img_raw = "https://i." + "ytimg.com" + "/vi/" + vid + "/mqdefault.jpg"
+                        img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/mqdefault.jpg")
                         thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
@@ -209,9 +224,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(b"No video ID")
                 return
 
-            img_raw = "https://i." + "ytimg.com" + "/vi/" + vid + "/hqdefault.jpg"
+            img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/hqdefault.jpg")
             thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
-            yt_direct = "https://youtube.com" + "/watch?v=" + vid
+            yt_direct = build_url("https", "youtube.com", "/watch", {"v": vid})
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
@@ -267,7 +282,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 <div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
                     <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)</div>
                     <form action="/" method="get" style="margin:0;">
-                        <input type="text" name="url" placeholder="Введите URL (site.ru) или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
+                        <input type="text" name="url" placeholder="Введите URL (vk.com) или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
                         <input type="hidden" name="noimg" value="{no_img}">
                         <input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;">
                     </form>
@@ -301,10 +316,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}'>".encode('utf-8'))
                 return
 
-        if '.' not in target_url or ' ' in target_url:
-            q = urllib.parse.quote_plus(target_url)
-            target_url = "https://duckduckgo.com" + "/lite/?q=" + q
-        elif not target_url.startswith('http'):
+        if not is_domain(target_url):
+            target_url = build_url("https", "mojeek.com", "/search", {"q": target_url})
+        elif not target_url.startswith(('http://', 'https://')):
             target_url = 'https://' + target_url
 
         try:
