@@ -321,6 +321,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             target_url = build_url("https", "mojeek.com", "/search", {"q": target_url})
         elif not target_url.startswith(('http://', 'https://')):
             target_url = 'https://' + target_url
+        target_url = target_url.replace("://vk.com", "://m." + "vk.com")
 
         try:
             req = urllib.request.Request(target_url, data=post_data, headers=HEADERS)
