@@ -1,0 +1,267 @@
+import urllib.request
+import urllib.parse
+import http.cookiejar
+import re
+import ssl
+import json
+import time
+
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+
+cj = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(
+    urllib.request.HTTPSHandler(context=ctx),
+    urllib.request.HTTPCookieProcessor(cj)
+)
+
+HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8'
+}
+
+SYMBIAN_UA = 'Mozilla/5.0 (SymbianOS/9.4; U; Series60/5.0 Nokia5800d-1/60.0.003; Profile/MIDP-2.1 Configuration/CLDC-1.1 ) AppleWebKit/525 (KHTML, like Gecko) Version/3.0 BrowserNG/7.2.5.2'
+
+HISTORY_LIST = []
+
+def add_history(title, url, kind="web"):
+    if not url or "/settings" in url or "/history" in url or "/img" in url:
+        return
+    clean_t = (title or url).strip()[:70]
+    for item in list(HISTORY_LIST):
+        if item['url'] == url:
+            HISTORY_LIST.remove(item)
+    HISTORY_LIST.insert(0, {'title': clean_t, 'url': url, 'kind': kind, 'time': time.strftime("%H:%M")})
+    if len(HISTORY_LIST) > 30:
+        HISTORY_LIST.pop()
+
+LANGS = {
+    'ru': {
+        'menu': 'Меню', 'yt': 'YouTube', 'hist': 'История', 'settings': 'Настройки',
+        'url_ph': 'Введите URL (4pda.to) или запрос...', 'bottom_ph': 'Нажмите для ввода адреса или поиска...',
+        'find': 'Найти', 'img_on': 'Вкл. фото', 'img_off': 'Без фото',
+        'set_title': 'Настройки браузера', 'lang_lbl': 'Язык интерфейса', 'search_lbl': 'Поисковая система',
+        'theme_lbl': 'Тема оформления', 'theme_auto': 'Системная', 'theme_light': 'Белая (Светлая)', 'theme_dark': 'Тёмная',
+        'sound_lbl': 'Звук на страницах', 'sound_on': 'Включён', 'sound_off': 'Выключен (Без звука)',
+        'img_lbl': 'Загрузка картинок', 'img_yes': 'Включена', 'img_no': 'Отключена (Экономия)',
+        'kb_lbl': 'Экранная клавиатура', 'kb_yes': 'Включена (Сенсорный)', 'kb_no': 'Отключена (Кнопочный)',
+        'font_lbl': 'Размер текста', 'font_norm': 'Обычный', 'font_big': 'Крупный',
+        'save': 'Сохранить и вернуться', 'yt_title': 'YouTube Lite (Видео и Каналы)',
+        'yt_ph': 'Поиск видео или канала...', 'yt_hint': 'Введите запрос сверху для поиска роликов и каналов.',
+        'author': 'Автор', 'views': 'Просмотров', 'open_yt': 'Открыть в приложении YouTube',
+        'back_search': 'Назад к поиску', 'channel': 'Канал', 'err_page': 'Не удалось открыть страницу',
+        'comments_lbl': 'Комментарии к видео', 'no_comments': 'Комментарии скрыты или недоступны.',
+        'hist_title': 'История поиска и посещений', 'hist_empty': 'История пока пуста.', 'hist_clear': 'Очистить историю',
+        'sd': ["YouTube Lite", "Поиск Web", "Википедия", "Trashbox", "4PDA Форум", "GitHub", "Хабр", "Новости", "Погода"]
+    },
+    'en': {
+        'menu': 'Menu', 'yt': 'YouTube', 'hist': 'History', 'settings': 'Settings',
+        'url_ph': 'Enter URL (4pda.to) or search...', 'bottom_ph': 'Tap to enter URL or search...',
+        'find': 'Search', 'img_on': 'Images ON', 'img_off': 'No Images',
+        'set_title': 'Browser Settings', 'lang_lbl': 'Interface Language', 'search_lbl': 'Search Engine',
+        'theme_lbl': 'Color Theme', 'theme_auto': 'System Default', 'theme_light': 'White (Light)', 'theme_dark': 'Dark Mode',
+        'sound_lbl': 'Page Audio / Sound', 'sound_on': 'Enabled', 'sound_off': 'Muted (Off)',
+        'img_lbl': 'Load Images', 'img_yes': 'Enabled', 'img_no': 'Disabled (Data Saver)',
+        'kb_lbl': 'On-Screen Keyboard', 'kb_yes': 'Enabled (Touch)', 'kb_no': 'Disabled (Keypad Mode)',
+        'font_lbl': 'Text Size', 'font_norm': 'Normal', 'font_big': 'Large',
+        'save': 'Save & Return', 'yt_title': 'YouTube Lite (Videos & Channels)',
+        'yt_ph': 'Search videos or channels...', 'yt_hint': 'Enter a query above to search videos and channels.',
+        'author': 'Author', 'views': 'Views', 'open_yt': 'Open in YouTube App',
+        'back_search': 'Back to search', 'channel': 'Channel', 'err_page': 'Failed to load page',
+        'comments_lbl': 'Video Comments', 'no_comments': 'Comments disabled or unavailable.',
+        'hist_title': 'Search & Browsing History', 'hist_empty': 'History is empty.', 'hist_clear': 'Clear History',
+        'sd': ["YouTube Lite", "Web Search", "Wikipedia", "Trashbox", "4PDA Forum", "GitHub", "Habr", "News", "Weather"]
+    },
+    'es': {
+        'menu': 'Menú', 'yt': 'YouTube', 'hist': 'Historial', 'settings': 'Ajustes',
+        'url_ph': 'Introduce URL (4pda.to) o busca...', 'bottom_ph': 'Toca para escribir URL o buscar...',
+        'find': 'Buscar', 'img_on': 'Con fotos', 'img_off': 'Sin fotos',
+        'set_title': 'Ajustes del navegador', 'lang_lbl': 'Idioma de interfaz', 'search_lbl': 'Buscador',
+        'theme_lbl': 'Tema de color', 'theme_auto': 'Del sistema', 'theme_light': 'Blanco (Claro)', 'theme_dark': 'Oscuro',
+        'sound_lbl': 'Sonido en páginas', 'sound_on': 'Activado', 'sound_off': 'Silenciado (Off)',
+        'img_lbl': 'Cargar imágenes', 'img_yes': 'Activado', 'img_no': 'Desactivado (Ahorro)',
+        'kb_lbl': 'Teclado en pantalla', 'kb_yes': 'Activado (Táctil)', 'kb_no': 'Desactivado (Teclas)',
+        'font_lbl': 'Tamaño de texto', 'font_norm': 'Normal', 'font_big': 'Grande',
+        'save': 'Guardar y volver', 'yt_title': 'YouTube Lite (Vídeos y Canales)',
+        'yt_ph': 'Buscar vídeos o canales...', 'yt_hint': 'Escribe arriba para buscar vídeos y canales.',
+        'author': 'Autor', 'views': 'Vistas', 'open_yt': 'Abrir en app YouTube',
+        'back_search': 'Volver a buscar', 'channel': 'Canal', 'err_page': 'No se pudo cargar la página',
+        'comments_lbl': 'Comentarios del vídeo', 'no_comments': 'Comentarios no disponibles.',
+        'hist_title': 'Historial de búsqueda', 'hist_empty': 'El historial está vacío.', 'hist_clear': 'Borrar historial',
+        'sd': ["YouTube Lite", "Buscar Web", "Wikipedia", "Trashbox", "Foro 4PDA", "GitHub", "Habr", "Noticias", "Clima"]
+    }
+}
+
+SPEED_DIAL_URLS = [
+    "/yt", "/search_home", "https://wikipedia.org",
+    "https://trashbox.ru", "https://4pda.to", "https://github.com",
+    "https://habr.com", "https://lenta.ru", "https://wttr.in"
+]
+
+SPEED_DIAL_ICONS = [
+    '<div style="width:42px; height:30px; background:#ff0000; border-radius:7px; margin:0 auto 6px auto; line-height:30px; text-align:center;"><span style="color:#ffffff; font-size:15px; margin-left:2px;">&#9654;</span></div>',
+    '<div style="width:32px; height:32px; background:#ffffff; border:2px solid #4285F4; border-radius:50%; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#4285F4;">&#128269;</div>',
+    '<div style="width:32px; height:32px; background:#f8f9fa; border:2px solid #a2a9b1; border-radius:6px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-family:Georgia,serif; font-weight:bold; font-size:18px; color:#111111;">W</div>',
+    '<div style="width:32px; height:32px; background:#1e88e5; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#ffffff;">T</div>',
+    '<div style="width:42px; height:30px; background:#0072bc; border-radius:6px; margin:0 auto 6px auto; line-height:30px; text-align:center; font-weight:bold; font-size:13px; color:#ffffff; letter-spacing:-0.5px;">4PDA</div>',
+    '<div style="width:32px; height:32px; background:#24292e; border:2px solid #6e7681; border-radius:50%; margin:0 auto 5px auto; line-height:30px; text-align:center; font-weight:bold; font-size:14px; color:#ffffff;">&lt;/&gt;</div>',
+    '<div style="width:32px; height:32px; background:#65a3be; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:18px; color:#ffffff;">H</div>',
+    '<div style="width:32px; height:32px; background:#d32f2f; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-weight:bold; font-size:17px; color:#ffffff;">&#9776;</div>',
+    '<div style="width:32px; height:32px; background:#29b6f6; border-radius:7px; margin:0 auto 5px auto; line-height:32px; text-align:center; font-size:19px; color:#ffee58;">&#9728;</div>',
+]
+
+def get_cfg(params):
+    lang = params.get('lang', ['ru'])[0]
+    if lang not in LANGS:
+        lang = 'ru'
+    se = params.get('se', ['ddg'])[0]
+    if se not in ('ddg', 'google', 'yandex', 'wiki'):
+        se = 'ddg'
+    return {
+        'lang': lang, 'se': se,
+        'theme': params.get('theme', ['auto'])[0],
+        'mute': params.get('mute', ['0'])[0],
+        'noimg': params.get('noimg', ['0'])[0],
+        'kb': params.get('kb', ['1'])[0],
+        'font': params.get('font', ['norm'])[0]
+    }
+
+def cfg_qs(cfg, **overrides):
+    c = dict(cfg)
+    c.update(overrides)
+    return urllib.parse.urlencode(c)
+
+def build_url(scheme, netloc, path, query_dict=None):
+    q = urllib.parse.urlencode(query_dict) if query_dict else ""
+    return urllib.parse.urlunparse((scheme, netloc, path, "", q, ""))
+
+def is_domain(text):
+    t = text.strip().lower()
+    if ' ' in t:
+        return False
+    if t.startswith(('http://', 'https://')):
+        return True
+    return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?$', t))
+
+def yt_thumb(vid, quality="mqdefault.jpg"):
+    raw = "https://i." + "ytimg.com" + f"/vi/{vid}/{quality}"
+    return "/img?url=" + urllib.parse.quote(raw, safe='')
+
+def theme_css(cfg):
+    fsize = "17px" if cfg['font'] == 'big' else "14px"
+    if cfg['theme'] == 'dark':
+        return f"<style>body{{background:#121212!important;color:#e5e5e5!important;font-size:{fsize};}}.card,.page-box{{background:#1e1e1e!important;color:#e5e5e5!important;border-color:#3a3a3a!important;}}.sub-bar{{background:#252525!important;color:#ccc!important;border-color:#3a3a3a!important;}}input[type=text],select{{background:#2a2a2a!important;color:#fff!important;border:1px solid #555!important;}}a{{color:#5ea8ff;}}</style>"
+    if cfg['theme'] == 'light':
+        return f"<style>body{{background:#e5e5e5!important;color:#111!important;font-size:{fsize};}}.card,.page-box{{background:#fff!important;color:#111!important;border-color:#ccc!important;}}.sub-bar{{background:#d0d0d0!important;color:#111!important;border-color:#aaa!important;}}</style>"
+    return f"<style>body{{background:#e5e5e5;color:#111;font-size:{fsize};}}.card,.page-box{{background:#fff;color:#111;border-color:#ccc;}}.sub-bar{{background:#d0d0d0;color:#111;border-color:#aaa;}}@media(prefers-color-scheme:dark){{body{{background:#121212!important;color:#e5e5e5!important;}}.card,.page-box{{background:#1e1e1e!important;color:#e5e5e5!important;border-color:#3a3a3a!important;}}.sub-bar{{background:#252525!important;color:#ccc!important;border-color:#3a3a3a!important;}}input[type=text],select{{background:#2a2a2a!important;color:#fff!important;border:1px solid #555!important;}}a{{color:#5ea8ff;}}}}</style>"
+
+def hidden_inputs(cfg):
+    return "".join(f'<input type="hidden" name="{k}" value="{v}">' for k, v in cfg.items())
+
+def render_nav(cfg, curr_url=""):
+    t = LANGS[cfg['lang']]
+    kb_attr = 'inputmode="none"' if cfg['kb'] == '0' else ''
+    toggle_img = '0' if cfg['noimg'] == '1' else '1'
+    enc_curr = urllib.parse.quote(curr_url, safe='')
+    extra_btn = f'<a href="/?url={enc_curr}&{cfg_qs(cfg, noimg=toggle_img)}" style="color:#fff; text-decoration:none; background:#333; padding:3px 6px; border-radius:3px; margin-left:4px;">{t["img_on"] if cfg["noimg"]=="1" else t["img_off"]}</a>' if curr_url else ''
+    return f"""
+    <div translate="no" style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
+        <a href="/?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[{t['menu']}]</a>
+        <a href="/yt?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[{t['yt']}]</a>
+        <a href="/history?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[{t['hist']}]</a>
+        <a href="/settings?{cfg_qs(cfg)}&back={enc_curr}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[⚙]</a>
+        {extra_btn}
+        <form action="/" method="get" style="margin-top:5px;">
+            <input type="text" name="url" value="{curr_url}" {kb_attr} placeholder="{t['url_ph']}" style="width:75%; padding:4px; font-size:12px;">
+            {hidden_inputs(cfg)}
+            <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
+        </form>
+    </div>"""
+
+def fetch_search_results(query, engine, cfg):
+    results = []
+    used_name = {"ddg": "DuckDuckGo", "google": "Google Lite", "yandex": "Яндекс", "wiki": "Википедия"}.get(engine, "Поиск")
+    if engine == 'wiki':
+        try:
+            api_url = build_url("https", f"{cfg['lang']}.wikipedia.org", "/w/api.php", {
+                "action": "opensearch", "search": query, "limit": "12", "namespace": "0", "format": "json"
+            })
+            raw = opener.open(urllib.request.Request(api_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+            data = json.loads(raw)
+            for i in range(len(data[1])):
+                results.append((data[1][i], data[3][i].replace(".wikipedia.org", ".m.wikipedia.org"), data[2][i]))
+        except Exception:
+            pass
+        return used_name, results
+
+    if engine == 'google':
+        try:
+            sp_url = build_url("https", "startpage.com", "/sp/search", {"query": query, "language": cfg['lang']})
+            html = opener.open(urllib.request.Request(sp_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+            blocks = re.findall(r'<a[^>]+class="[^"]*result-link[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
+            for href, raw_t in blocks:
+                if href.startswith("http") and "startpage.com" not in href:
+                    clean_t = re.sub(r'<[^>]+>', '', raw_t).strip()
+                    if clean_t:
+                        results.append((clean_t, href, ""))
+                if len(results) >= 12:
+                    break
+        except Exception:
+            pass
+
+    if not results:
+        try:
+            ddg_q = f"{query} site:.ru" if engine == 'yandex' else query
+            ddg_url = build_url("https", "duckduckgo.com", "/html/", {"q": ddg_q})
+            html = opener.open(urllib.request.Request(ddg_url, headers=HEADERS), timeout=12).read().decode('utf-8', errors='ignore')
+            items = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
+            for href, raw_t, raw_s in items:
+                if "uddg=" in href:
+                    href = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
+                if href.startswith("http"):
+                    results.append((re.sub(r'<[^>]+>', '', raw_t).strip(), href, re.sub(r'<[^>]+>', '', raw_s).strip()))
+                if len(results) >= 12:
+                    break
+        except Exception:
+            pass
+    return used_name, results
+
+def fetch_yt_comments(page_html):
+    comments = []
+    try:
+        m_key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', page_html)
+        m_tok = re.search(r'"continuationCommand":\{"token":"([^"]+)"', page_html)
+        if not m_key or not m_tok:
+            return comments
+        api_url = "https://www." + "youtube.com" + "/youtubei/v1/next?key=" + m_key.group(1)
+        payload = json.dumps({
+            "context": {"client": {"clientName": "WEB", "clientVersion": "2.20240501.00.00", "hl": "ru"}},
+            "continuation": m_tok.group(1)
+        }).encode('utf-8')
+        req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json', 'User-Agent': HEADERS['User-Agent']})
+        resp_raw = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
+        data = json.loads(resp_raw)
+        for mut in data.get("frameworkUpdates", {}).get("entityBatchUpdate", {}).get("mutations", []):
+            ce = mut.get("payload", {}).get("commentEntityPayload")
+            if ce:
+                author = ce.get("author", {}).get("displayName", "User")
+                text = ce.get("properties", {}).get("content", {}).get("content", "")
+                likes = ce.get("toolbar", {}).get("likeCountNotliked", "")
+                if text:
+                    comments.append((author, text[:350], likes))
+                if len(comments) >= 15:
+                    break
+        if not comments:
+            authors = re.findall(r'"authorText":\{"simpleText":"([^"]+)"\}', resp_raw)
+            texts = re.findall(r'"contentText":\{"runs":\[\{"text":"([^"]+)"\}', resp_raw)
+            for a, tx in zip(authors[:12], texts[:12]):
+                try:
+                    tx = json.loads('"' + tx.replace('"', '\\"') + '"')
+                except Exception:
+                    pass
+                comments.append((a, tx[:350], ""))
+    except Exception:
+        pass
+    return comments
