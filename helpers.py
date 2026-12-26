@@ -180,11 +180,40 @@ def render_nav(cfg, curr_url=""):
         </form>
     </div>"""
 
+def render_search_header(engine, query, cfg):
+    t = LANGS[cfg['lang']]
+    kb_attr = 'inputmode="none"' if cfg['kb'] == '0' else ''
+    if engine == 'yandex':
+        logo = '<span style="font-size:20px; font-weight:bold;"><span style="color:#ff0000;">Я</span>ндекс</span>'
+        btn_style = 'background:#ffcc00; color:#000; border:1px solid #d4a800; font-weight:bold;'
+        box_style = 'border-bottom:2px solid #ffcc00;'
+    elif engine == 'google':
+        logo = '<span style="font-size:19px; font-weight:bold;"><span style="color:#4285F4;">G</span><span style="color:#EA4335;">o</span><span style="color:#FBBC05;">o</span><span style="color:#4285F4;">g</span><span style="color:#34A853;">l</span><span style="color:#EA4335;">e</span></span>'
+        btn_style = 'background:#4285F4; color:#fff; border:none; font-weight:bold;'
+        box_style = 'border-bottom:2px solid #4285F4;'
+    elif engine == 'wiki':
+        logo = '<span style="font-size:18px; font-family:Georgia,serif; font-weight:bold;">W Википедия</span>'
+        btn_style = 'background:#3366cc; color:#fff; border:none; font-weight:bold;'
+        box_style = 'border-bottom:2px solid #a2a9b1;'
+    else:
+        logo = '<span style="font-size:18px; font-weight:bold;"><span style="background:#de5833; color:#fff; padding:1px 6px; border-radius:50%; margin-right:5px;">D</span>DuckDuckGo</span>'
+        btn_style = 'background:#de5833; color:#fff; border:none; font-weight:bold;'
+        box_style = 'border-bottom:2px solid #de5833;'
+
+    return f"""
+    <div class="sub-bar" style="padding:8px; {box_style}">
+        <div style="margin-bottom:6px;">{logo}</div>
+        <form action="/" method="get" style="margin:0;">
+            <input type="text" name="url" value="{query}" {kb_attr} style="width:72%; padding:5px; font-size:13px;">
+            {hidden_inputs(cfg)}
+            <input type="submit" value="{t['find']}" style="width:23%; padding:5px; {btn_style} font-size:13px;">
+        </form>
+    </div>"""
+
 def fetch_search_results(query, engine, cfg):
     results = []
     used_name = {"ddg": "DuckDuckGo", "google": "Google Lite", "yandex": "Яндекс", "wiki": "Википедия"}.get(engine, "Поиск")
 
-    # 1. Википедия (официальное API поиска статей с описаниями)
     if engine == 'wiki':
         try:
             wiki_host = cfg['lang'] + "." + "wikipedia.org"
@@ -203,33 +232,38 @@ def fetch_search_results(query, engine, cfg):
             pass
         return used_name, results
 
-    # 2. Быстрый веб-поиск через Qwant API (не блокирует IP Render и отдаёт полную выдачу)
-    try:
-        locale = "ru_RU" if (cfg['lang'] == 'ru' or engine == 'yandex') else "en_US"
-        q_str = f"{query} site:.ru" if engine == 'yandex' else query
-        qw_host = "api." + "qwant.com"
-        qw_url = build_url("https", qw_host, "/v3/search/web", {
-            "q": q_str, "count": "12", "locale": locale, "offset": "0", "device": "desktop"
-        })
-        req = urllib.request.Request(qw_url, headers={
-            'User-Agent': HEADERS['User-Agent'],
-            'Accept': 'application/json'
-        })
-        raw = opener.open(req, timeout=6).read().decode('utf-8', errors='ignore')
-        data = json.loads(raw)
-        items = data.get("data", {}).get("result", {}).get("items", {}).get("mainline", [])
-        for block in items:
-            if block.get("type") == "web":
-                for it in block.get("items", []):
-                    title = it.get("title", "")
-                    href = it.get("url", "")
-                    desc = it.get("desc", "")
-                    if title and href.startswith("http"):
-                        results.append((title, href, desc))
-    except Exception:
-        pass
+    # Настоящий веб-поиск по всему интернету через открытые JSON-инстансы SearXNG (без блокировок IP Render)
+    q_str = f"{query} site:.ru" if engine == 'yandex' else query
+    instances = [
+        ("searx.be", "/search"),
+        ("search.sapti.me", "/search"),
+        ("priv.au", "/search")
+    ]
+    for host, path in instances:
+        if results:
+            break
+        try:
+            sx_url = build_url("https", host, path, {
+                "q": q_str, "format": "json", "language": cfg['lang']
+            })
+            req = urllib.request.Request(sx_url, headers={
+                'User-Agent': HEADERS['User-Agent'],
+                'Accept': 'application/json'
+            })
+            raw = opener.open(req, timeout=5).read().decode('utf-8', errors='ignore')
+            data = json.loads(raw)
+            for item in data.get("results", []):
+                title = item.get("title", "")
+                href = item.get("url", "")
+                snip = item.get("content", "")
+                if title and href.startswith("http"):
+                    results.append((title, href, snip))
+                if len(results) >= 12:
+                    break
+        except Exception:
+            continue
 
-    # 3. Резерв через Wikipedia Search API (если Qwant временно недоступен)
+    # Резервный поиск по статьям Википедии, если внешние инстансы перегружены
     if not results:
         try:
             wiki_host = cfg['lang'] + "." + "wikipedia.org"
@@ -248,7 +282,6 @@ def fetch_search_results(query, engine, cfg):
             pass
 
     return used_name, results
-
 
 def fetch_yt_comments(page_html):
     comments = []
