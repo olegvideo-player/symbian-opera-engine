@@ -1,6 +1,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 import urllib.parse
+import http.cookiejar
 import re
 import ssl
 import os
@@ -9,6 +10,12 @@ import json
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
+
+cj = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(
+    urllib.request.HTTPSHandler(context=ctx),
+    urllib.request.HTTPCookieProcessor(cj)
+)
 
 HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
@@ -70,6 +77,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         target_url = params.get('url', [''])[0].strip()
         no_img = params.get('noimg', ['0'])[0]
         kb = params.get('kb', ['1'])[0]
+        ref_url = params.get('ref', [''])[0].strip()
 
         if not target_url:
             self.send_response(302)
@@ -77,7 +85,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        self.process_page(target_url, no_img, kb, post_data=post_data)
+        self.process_page(target_url, no_img, kb, post_data=post_data, ref_url=ref_url)
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -97,7 +105,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 if ref_url:
                     img_headers['Referer'] = ref_url
                 req = urllib.request.Request(img_url, headers=img_headers)
-                with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
+                with opener.open(req, timeout=10) as resp:
                     ctype = resp.headers.get('Content-Type', 'image/jpeg')
                     img_data = resp.read()
                 self.send_response(200)
@@ -121,7 +129,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 try:
                     search_url = build_url("https", "youtube.com", "/results", {"search_query": q})
                     req = urllib.request.Request(search_url, headers=HEADERS)
-                    raw_html = urllib.request.urlopen(req, timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
+                    raw_html = opener.open(req, timeout=10).read().decode('utf-8', errors='ignore')
                     
                     blocks = raw_html.split('"videoRenderer":')[1:]
                     seen = set()
@@ -198,7 +206,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
             try:
                 rss_url = build_url("https", "youtube.com", "/feeds/videos.xml", {"channel_id": cid})
-                xml_data = urllib.request.urlopen(rss_url, timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
+                xml_data = opener.open(rss_url, timeout=10).read().decode('utf-8', errors='ignore')
                 m_author = re.search(r'<author>\s*<name>([^<]+)</name>', xml_data)
                 author_name = m_author.group(1) if m_author else cid
                 entries = re.findall(r'<entry>.*?<yt:videoId>([^<]+)</yt:videoId>.*?<title>([^<]+)</title>', xml_data, flags=re.DOTALL)
@@ -245,7 +253,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             desc = ""
             try:
                 watch_url = build_url("https", "youtube.com", "/watch", {"v": vid})
-                page_html = urllib.request.urlopen(urllib.request.Request(watch_url, headers=HEADERS), timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
+                page_html = opener.open(urllib.request.Request(watch_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
                 m_t = re.search(r'"title":"([^"]+)","lengthSeconds"', page_html)
                 if m_t:
                     title = json.loads('"' + m_t.group(1).replace('"', '\\"') + '"')
@@ -288,10 +296,11 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         target_url = params.get('url', [''])[0].strip()
         no_img = params.get('noimg', ['0'])[0]
+        ref_url = params.get('ref', [''])[0].strip()
 
         if not target_url and 'form_action' in params:
             action = params.get('form_action', [''])[0]
-            extra = {k: v[0] for k, v in params.items() if k not in ('form_action', 'noimg', 'kb')}
+            extra = {k: v[0] for k, v in params.items() if k not in ('form_action', 'noimg', 'kb', 'ref')}
             sep = '&' if '?' in action else '?'
             target_url = action + (sep + urllib.parse.urlencode(extra) if extra else '')
 
@@ -345,7 +354,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     <table width="100%" cellspacing="0" cellpadding="0">
                         <tr>{tiles}</tr>
                     </table>
-                    <!-- Нижняя ровная полоска для ввода URL или поиска -->
                     <div style="padding:4px; margin-top:4px;">
                         <form action="/" method="get" style="margin:0; background:#fff; border:2px solid #ccc; border-radius:6px; padding:6px;">
                             <table width="100%" cellspacing="0" cellpadding="0">
@@ -368,9 +376,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        self.process_page(target_url, no_img, kb)
+        self.process_page(target_url, no_img, kb, ref_url=ref_url)
 
-    def process_page(self, target_url, no_img="0", kb="1", post_data=None):
+    def process_page(self, target_url, no_img="0", kb="1", post_data=None, ref_url=""):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.end_headers()
@@ -387,6 +395,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             target_url = 'https://' + target_url
 
         req_headers = dict(HEADERS)
+        if ref_url:
+            req_headers['Referer'] = ref_url
         if "google." in target_url:
             req_headers['User-Agent'] = SYMBIAN_UA
             if "/search" in target_url and "gbv=" not in target_url:
@@ -394,7 +404,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         try:
             req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
-            with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
+            with opener.open(req, timeout=15) as resp:
                 final_url = resp.geturl()
                 ctype = resp.headers.get('Content-Type', '')
 
@@ -429,13 +439,14 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     return f'src="/img?url={enc_src}&ref={enc_ref}" style="max-width:100%; height:auto;"'
                 content = re.sub(r'src=["\']([^"\']+)["\']', proxy_img, content, flags=re.IGNORECASE)
 
+            enc_curr_ref = urllib.parse.quote(final_url, safe='')
             def fix_link(m):
                 href = m.group(1).strip()
                 if href.startswith(('javascript:', 'mailto:', 'tel:', '#')):
                     return f'href="{href}"'
                 full_url = urllib.parse.urljoin(final_url, href)
                 enc = urllib.parse.quote(full_url, safe='')
-                return f'href="/?url={enc}&noimg={no_img}&kb={kb}"'
+                return f'href="/?url={enc}&noimg={no_img}&kb={kb}&ref={enc_curr_ref}"'
             content = re.sub(r'href=["\']([^"\']+)["\']', fix_link, content, flags=re.IGNORECASE)
 
             def fix_form(m):
@@ -447,7 +458,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 full_act = urllib.parse.urljoin(final_url, raw_act)
                 if method == 'post':
                     enc_act = urllib.parse.quote(full_act, safe='')
-                    return f'<form action="/?url={enc_act}&noimg={no_img}&kb={kb}" method="post">'
+                    return f'<form action="/?url={enc_act}&noimg={no_img}&kb={kb}&ref={enc_curr_ref}" method="post">'
                 return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}"><input type="hidden" name="noimg" value="{no_img}"><input type="hidden" name="kb" value="{kb}">'
             content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
 
