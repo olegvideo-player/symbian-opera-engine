@@ -4,6 +4,7 @@ import urllib.parse
 import re
 import ssl
 import os
+import json
 import subprocess
 
 subprocess.call(["pip", "install", "-q", "yt-dlp"])
@@ -97,8 +98,11 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                         if vid in seen:
                             continue
                         seen.add(vid)
-                        title = title.encode('utf-8').decode('unicode_escape', errors='ignore')
-                        img_raw = "https://ytimg.com" + vid + "/mqdefault.jpg"
+                        try:
+                            title = json.loads('"' + title.replace('"', '\\"') + '"')
+                        except Exception:
+                            pass
+                        img_raw = "https://ytimg.com" + "/vi/" + vid + "/mqdefault.jpg"
                         thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
@@ -119,9 +123,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
-            <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
+            <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
-                <div translate="no" style="padding:8px; background:#f2f2f2; border-bottom:1px solid #ccc;">
+                <div style="padding:8px; background:#f2f2f2; border-bottom:1px solid #ccc;">
                     <b style="color:#cc0000;">YouTube Lite (Symbian Edition)</b>
                     <form action="/yt" method="get" style="margin-top:5px;">
                         <input type="text" name="q" value="{q}" placeholder="Поиск видео на YouTube..." style="width:72%; padding:5px;">
@@ -144,11 +148,11 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 return
 
             proxy_stream = "/yt_stream?v=" + vid
-            img_raw = "https://ytimg.com" + vid + "/hqdefault.jpg"
+            img_raw = "https://ytimg.com" + "/vi/" + vid + "/hqdefault.jpg"
             thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
-            <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
+            <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
                 <div style="padding:8px;">
                     <video controls poster="{thumb}" width="100%" preload="none" style="background:#000; max-height:240px;">
@@ -166,7 +170,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         if parsed.path == '/yt_stream':
             vid = params.get('v', [''])[0].strip()
             try:
-                yt_url = "https://youtube.com" + vid
+                yt_url = "https://youtube.com" + "/watch?v=" + vid
                 cmd = ["yt-dlp", "--extractor-args", "youtube:player_client=android", "-f", "18/best[ext=mp4]/best", "-g", yt_url]
                 stream_url = subprocess.check_output(cmd, timeout=35).decode('utf-8').strip().split('\n')[0]
                 self.send_response(302)
@@ -246,7 +250,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         if '.' not in target_url or ' ' in target_url:
             q = urllib.parse.quote(target_url)
-            target_url = "https://duckduckgo.com" + q
+            target_url = "https://duckduckgo.com" + "/html/?q=" + q
         elif not target_url.startswith('http'):
             target_url = 'https://' + target_url
 
