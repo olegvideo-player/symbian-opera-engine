@@ -184,60 +184,71 @@ def fetch_search_results(query, engine, cfg):
     results = []
     used_name = {"ddg": "DuckDuckGo", "google": "Google Lite", "yandex": "Яндекс", "wiki": "Википедия"}.get(engine, "Поиск")
 
+    # 1. Википедия (официальное API поиска статей с описаниями)
     if engine == 'wiki':
         try:
             wiki_host = cfg['lang'] + "." + "wikipedia.org"
             api_url = build_url("https", wiki_host, "/w/api.php", {
-                "action": "opensearch", "search": query, "limit": "12", "namespace": "0", "format": "json"
+                "action": "query", "list": "search", "srsearch": query, "srlimit": "12", "format": "json"
             })
-            raw = opener.open(urllib.request.Request(api_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+            req = urllib.request.Request(api_url, headers={'User-Agent': 'SymbianOperaEngine/1.0'})
+            raw = opener.open(req, timeout=6).read().decode('utf-8', errors='ignore')
             data = json.loads(raw)
-            for i in range(len(data[1])):
-                m_link = data[3][i].replace(".wikipedia.org", ".m.wikipedia.org")
-                results.append((data[1][i], m_link, data[2][i]))
+            for item in data.get("query", {}).get("search", []):
+                title = item.get("title", "")
+                snip = re.sub(r'<[^>]+>', '', item.get("snippet", ""))
+                link = "https://" + cfg['lang'] + ".m." + "wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
+                results.append((title, link, snip))
         except Exception:
             pass
         return used_name, results
 
-    # 1. Пробуем DuckDuckGo Lite / HTML
+    # 2. Быстрый веб-поиск через Qwant API (не блокирует IP Render и отдаёт полную выдачу)
     try:
-        ddg_q = f"{query} site:.ru" if engine == 'yandex' else query
-        ddg_host = "lite." + "duckduckgo.com"
-        ddg_url = build_url("https", ddg_host, "/lite/", {"q": ddg_q})
-        req = urllib.request.Request(ddg_url, headers=HEADERS)
-        html = opener.open(req, timeout=10).read().decode('utf-8', errors='ignore')
-        links = re.findall(r'<a[^>]+rel="nofollow"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
-        for href, raw_t in links:
-            if "uddg=" in href:
-                href = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
-            if href.startswith("http") and "duckduckgo.com" not in href:
-                clean_t = re.sub(r'<[^>]+>', '', raw_t).strip()
-                if clean_t:
-                    results.append((clean_t, href, ""))
-            if len(results) >= 12:
-                break
+        locale = "ru_RU" if (cfg['lang'] == 'ru' or engine == 'yandex') else "en_US"
+        q_str = f"{query} site:.ru" if engine == 'yandex' else query
+        qw_host = "api." + "qwant.com"
+        qw_url = build_url("https", qw_host, "/v3/search/web", {
+            "q": q_str, "count": "12", "locale": locale, "offset": "0", "device": "desktop"
+        })
+        req = urllib.request.Request(qw_url, headers={
+            'User-Agent': HEADERS['User-Agent'],
+            'Accept': 'application/json'
+        })
+        raw = opener.open(req, timeout=6).read().decode('utf-8', errors='ignore')
+        data = json.loads(raw)
+        items = data.get("data", {}).get("result", {}).get("items", {}).get("mainline", [])
+        for block in items:
+            if block.get("type") == "web":
+                for it in block.get("items", []):
+                    title = it.get("title", "")
+                    href = it.get("url", "")
+                    desc = it.get("desc", "")
+                    if title and href.startswith("http"):
+                        results.append((title, href, desc))
     except Exception:
         pass
 
-    # 2. Резервный поисковик Mojeek (никогда не блокирует IP Render)
+    # 3. Резерв через Wikipedia Search API (если Qwant временно недоступен)
     if not results:
         try:
-            mj_q = f"{query} site:.ru" if engine == 'yandex' else query
-            mj_host = "www." + "mojeek.com"
-            mj_url = build_url("https", mj_host, "/search", {"q": mj_q})
-            html = opener.open(urllib.request.Request(mj_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
-            blocks = re.findall(r'<a[^>]+class="[^"]*title[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE)
-            for href, raw_t in blocks:
-                if href.startswith("http") and "mojeek.com" not in href:
-                    clean_t = re.sub(r'<[^>]+>', '', raw_t).strip()
-                    if clean_t:
-                        results.append((clean_t, href, ""))
-                if len(results) >= 12:
-                    break
+            wiki_host = cfg['lang'] + "." + "wikipedia.org"
+            api_url = build_url("https", wiki_host, "/w/api.php", {
+                "action": "query", "list": "search", "srsearch": query, "srlimit": "10", "format": "json"
+            })
+            req = urllib.request.Request(api_url, headers={'User-Agent': 'SymbianOperaEngine/1.0'})
+            raw = opener.open(req, timeout=6).read().decode('utf-8', errors='ignore')
+            data = json.loads(raw)
+            for item in data.get("query", {}).get("search", []):
+                title = item.get("title", "")
+                snip = re.sub(r'<[^>]+>', '', item.get("snippet", ""))
+                link = "https://" + cfg['lang'] + ".m." + "wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
+                results.append((title, link, snip))
         except Exception:
             pass
 
     return used_name, results
+
 
 def fetch_yt_comments(page_html):
     comments = []
