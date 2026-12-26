@@ -180,31 +180,42 @@ def render_nav(cfg, curr_url=""):
         </form>
     </div>"""
 
-def render_search_header(engine, query, cfg):
+def render_search_header(engine, query, cfg, active_tab="web"):
     t = LANGS[cfg['lang']]
     kb_attr = 'inputmode="none"' if cfg['kb'] == '0' else ''
+    enc_q = urllib.parse.quote(query, safe='')
+
     if engine == 'yandex':
         logo = '<span style="font-size:20px; font-weight:bold;"><span style="color:#ff0000;">Я</span>ндекс</span>'
         btn_style = 'background:#ffcc00; color:#000; border:1px solid #d4a800; font-weight:bold;'
-        box_style = 'border-bottom:2px solid #ffcc00;'
+        accent = '#ffcc00'
     elif engine == 'google':
         logo = '<span style="font-size:19px; font-weight:bold;"><span style="color:#4285F4;">G</span><span style="color:#EA4335;">o</span><span style="color:#FBBC05;">o</span><span style="color:#4285F4;">g</span><span style="color:#34A853;">l</span><span style="color:#EA4335;">e</span></span>'
         btn_style = 'background:#4285F4; color:#fff; border:none; font-weight:bold;'
-        box_style = 'border-bottom:2px solid #4285F4;'
+        accent = '#4285F4'
     elif engine == 'wiki':
         logo = '<span style="font-size:18px; font-family:Georgia,serif; font-weight:bold;">W Википедия</span>'
         btn_style = 'background:#3366cc; color:#fff; border:none; font-weight:bold;'
-        box_style = 'border-bottom:2px solid #a2a9b1;'
+        accent = '#3366cc'
     else:
         logo = '<span style="font-size:18px; font-weight:bold;"><span style="background:#de5833; color:#fff; padding:1px 6px; border-radius:50%; margin-right:5px;">D</span>DuckDuckGo</span>'
         btn_style = 'background:#de5833; color:#fff; border:none; font-weight:bold;'
-        box_style = 'border-bottom:2px solid #de5833;'
+        accent = '#de5833'
+
+    web_style = f'border-bottom:3px solid {accent}; font-weight:bold;' if active_tab == 'web' else 'opacity:0.75;'
+    img_style = f'border-bottom:3px solid {accent}; font-weight:bold;' if active_tab == 'img' else 'opacity:0.75;'
 
     return f"""
-    <div class="sub-bar" style="padding:8px; {box_style}">
-        <div style="margin-bottom:6px;">{logo}</div>
-        <form action="/" method="get" style="margin:0;">
-            <input type="text" name="url" value="{query}" {kb_attr} style="width:72%; padding:5px; font-size:13px;">
+    <div class="sub-bar" style="padding:8px; border-bottom:1px solid #888;">
+        <div style="overflow:hidden; margin-bottom:6px;">
+            <span style="float:left;">{logo}</span>
+            <span style="float:right; padding-top:3px; font-size:13px;">
+                <a href="/?url={enc_q}&{cfg_qs(cfg)}" style="text-decoration:none; padding:3px 6px; {web_style}">Поиск</a>
+                <a href="/images?q={enc_q}&{cfg_qs(cfg)}" style="text-decoration:none; padding:3px 6px; margin-left:6px; {img_style}">Картинки</a>
+            </span>
+        </div>
+        <form action="{'/images' if active_tab=='img' else '/'}" method="get" style="margin:0;">
+            <input type="text" name="{'q' if active_tab=='img' else 'url'}" value="{query}" {kb_attr} style="width:72%; padding:5px; font-size:13px;">
             {hidden_inputs(cfg)}
             <input type="submit" value="{t['find']}" style="width:23%; padding:5px; {btn_style} font-size:13px;">
         </form>
@@ -232,24 +243,14 @@ def fetch_search_results(query, engine, cfg):
             pass
         return used_name, results
 
-    # Настоящий веб-поиск по всему интернету через открытые JSON-инстансы SearXNG (без блокировок IP Render)
     q_str = f"{query} site:.ru" if engine == 'yandex' else query
-    instances = [
-        ("searx.be", "/search"),
-        ("search.sapti.me", "/search"),
-        ("priv.au", "/search")
-    ]
-    for host, path in instances:
+    sx_hosts = ["searx.be", "priv.au", "search.sapti.me", "paulgo.io"]
+    for h in sx_hosts:
         if results:
             break
         try:
-            sx_url = build_url("https", host, path, {
-                "q": q_str, "format": "json", "language": cfg['lang']
-            })
-            req = urllib.request.Request(sx_url, headers={
-                'User-Agent': HEADERS['User-Agent'],
-                'Accept': 'application/json'
-            })
+            sx_url = build_url("https", h, "/search", {"q": q_str, "format": "json", "language": cfg['lang']})
+            req = urllib.request.Request(sx_url, headers={'User-Agent': HEADERS['User-Agent'], 'Accept': 'application/json'})
             raw = opener.open(req, timeout=5).read().decode('utf-8', errors='ignore')
             data = json.loads(raw)
             for item in data.get("results", []):
@@ -258,12 +259,11 @@ def fetch_search_results(query, engine, cfg):
                 snip = item.get("content", "")
                 if title and href.startswith("http"):
                     results.append((title, href, snip))
-                if len(results) >= 12:
+                if len(results) >= 15:
                     break
         except Exception:
             continue
 
-    # Резервный поиск по статьям Википедии, если внешние инстансы перегружены
     if not results:
         try:
             wiki_host = cfg['lang'] + "." + "wikipedia.org"
@@ -282,6 +282,53 @@ def fetch_search_results(query, engine, cfg):
             pass
 
     return used_name, results
+
+def fetch_image_results(query, cfg):
+    images = []
+    for h in ["searx.be", "priv.au", "paulgo.io"]:
+        if images:
+            break
+        try:
+            sx_url = build_url("https", h, "/search", {"q": query, "categories": "images", "format": "json"})
+            req = urllib.request.Request(sx_url, headers={'User-Agent': HEADERS['User-Agent'], 'Accept': 'application/json'})
+            raw = opener.open(req, timeout=5).read().decode('utf-8', errors='ignore')
+            data = json.loads(raw)
+            for item in data.get("results", []):
+                img_src = item.get("img_src", "")
+                thumb_src = item.get("thumbnail_src") or img_src
+                title = item.get("title", query)
+                page_url = item.get("url", img_src)
+                if img_src.startswith("http"):
+                    images.append((title, thumb_src, img_src, page_url))
+                if len(images) >= 18:
+                    break
+        except Exception:
+            continue
+
+    if not images:
+        try:
+            cm_host = "commons." + "wikimedia.org"
+            api_url = build_url("https", cm_host, "/w/api.php", {
+                "action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {query}",
+                "gsrnamespace": "6", "gsrlimit": "18", "prop": "imageinfo",
+                "iiprop": "url|size", "iiurlwidth": "320", "format": "json"
+            })
+            req = urllib.request.Request(api_url, headers={'User-Agent': 'SymbianOperaEngine/1.0'})
+            raw = opener.open(req, timeout=6).read().decode('utf-8', errors='ignore')
+            data = json.loads(raw)
+            pages = data.get("query", {}).get("pages", {})
+            for pid, pinfo in pages.items():
+                ii = pinfo.get("imageinfo", [{}])[0]
+                thumb = ii.get("thumburl") or ii.get("url", "")
+                full = ii.get("url", thumb)
+                desc_url = ii.get("descriptionurl", full)
+                title = pinfo.get("title", "").replace("File:", "")
+                if thumb.startswith("http"):
+                    images.append((title, thumb, full, desc_url))
+        except Exception:
+            pass
+
+    return images
 
 def fetch_yt_comments(page_html):
     comments = []
