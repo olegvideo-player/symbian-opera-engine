@@ -4,7 +4,6 @@ import urllib.parse
 import re
 import ssl
 import os
-import json
 import subprocess
 
 subprocess.call(["pip", "install", "-q", "yt-dlp"])
@@ -36,7 +35,7 @@ def render_nav(curr_url="", no_img="0"):
     enc_curr = urllib.parse.quote(curr_url, safe='')
     extra_btn = f'<a href="/?url={enc_curr}&noimg={toggle_img}" style="color:#fff; text-decoration:none; background:#333; padding:3px 6px; border-radius:3px; margin-left:4px;">{"Вкл. фото" if no_img=="1" else "Без фото"}</a>' if curr_url else ''
     return f"""
-    <div style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
+    <div translate="no" style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
         <a href="/?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[Меню]</a>
         <a href="/yt" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[YouTube]</a>
         {extra_btn}
@@ -53,7 +52,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
 
-        # 1. Проксирование картинок
         if parsed.path == '/img':
             img_url = params.get('url', [''])[0].strip()
             ref_url = params.get('ref', [''])[0].strip()
@@ -79,7 +77,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
-        # 2. Мгновенный поиск YouTube Lite (без таймаутов)
         if parsed.path == '/yt':
             q = params.get('q', [''])[0].strip()
             self.send_response(200)
@@ -89,11 +86,11 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             results_html = ""
             if q:
                 try:
-                    search_url = f"https://youtube.com{urllib.parse.quote(q)}"
-                    req = urllib.request.Request(search_url, headers=HEADERS)
+                    yt_host = "https://youtube.com"
+                    yt_path = "/results?search_query=" + urllib.parse.quote(q)
+                    req = urllib.request.Request(yt_host + yt_path, headers=HEADERS)
                     raw_html = urllib.request.urlopen(req, timeout=10, context=ctx).read().decode('utf-8', errors='ignore')
                     
-                    # Вытаскиваем videoId и названия роликов напрямую из JSON-данных страницы
                     matches = re.findall(r'"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"\}', raw_html)
                     seen = set()
                     for vid, title in matches:
@@ -101,7 +98,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             continue
                         seen.add(vid)
                         title = title.encode('utf-8').decode('unicode_escape', errors='ignore')
-                        thumb = f"/img?url={urllib.parse.quote(f'https://ytimg.com{vid}/mqdefault.jpg', safe='')}"
+                        img_raw = "https://ytimg.com" + vid + "/mqdefault.jpg"
+                        thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
                             <a href="/yt_watch?v={vid}" style="text-decoration:none; color:#111;">
@@ -120,10 +118,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 results_html = "<p style='color:#555;'>Введите запрос сверху — поиск работает мгновенно без капчи и JS.</p>"
 
             html = f"""<!DOCTYPE html>
-            <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
+            <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
             <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
-                <div style="padding:8px; background:#f2f2f2; border-bottom:1px solid #ccc;">
+                <div translate="no" style="padding:8px; background:#f2f2f2; border-bottom:1px solid #ccc;">
                     <b style="color:#cc0000;">YouTube Lite (Symbian Edition)</b>
                     <form action="/yt" method="get" style="margin-top:5px;">
                         <input type="text" name="q" value="{q}" placeholder="Поиск видео на YouTube..." style="width:72%; padding:5px;">
@@ -135,7 +133,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        # 3. Просмотр и скачивание ролика YouTube (360p MP4)
         if parsed.path == '/yt_watch':
             vid = params.get('v', [''])[0].strip()
             self.send_response(200)
@@ -146,10 +143,11 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(b"No video ID")
                 return
 
-            proxy_stream = f"/yt_stream?v={vid}"
-            thumb = f"/img?url={urllib.parse.quote(f'https://ytimg.com{vid}/hqdefault.jpg', safe='')}"
+            proxy_stream = "/yt_stream?v=" + vid
+            img_raw = "https://ytimg.com" + vid + "/hqdefault.jpg"
+            thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
             html = f"""<!DOCTYPE html>
-            <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
+            <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Player</title></head>
             <body style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
                 {render_nav()}
                 <div style="padding:8px;">
@@ -165,11 +163,10 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        # 4. Получение прямой ссылки на поток через Android-клиент yt-dlp
         if parsed.path == '/yt_stream':
             vid = params.get('v', [''])[0].strip()
             try:
-                yt_url = f"https://youtube.com{vid}"
+                yt_url = "https://youtube.com" + vid
                 cmd = ["yt-dlp", "--extractor-args", "youtube:player_client=android", "-f", "18/best[ext=mp4]/best", "-g", yt_url]
                 stream_url = subprocess.check_output(cmd, timeout=35).decode('utf-8').strip().split('\n')[0]
                 self.send_response(302)
@@ -182,7 +179,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.wfile.write(f"Ошибка потока: {e}".encode('utf-8'))
             return
 
-        # 5. Основной браузерный движок
         target_url = params.get('url', [''])[0].strip()
         no_img = params.get('noimg', ['0'])[0]
 
@@ -211,13 +207,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     tiles += "</tr><tr>"
 
             html = f"""<!DOCTYPE html>
-            <html>
+            <html lang="ru">
             <head>
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
                 <title>Opera Mini Symbian Cloud</title>
             </head>
-            <body style="margin:0; padding:0; font-family:sans-serif; background:#e5e5e5; color:#111;">
+            <body translate="no" style="margin:0; padding:0; font-family:sans-serif; background:#e5e5e5; color:#111;">
                 <div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
                     <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)</div>
                     <form action="/" method="get" style="margin:0;">
@@ -250,7 +246,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         if '.' not in target_url or ' ' in target_url:
             q = urllib.parse.quote(target_url)
-            target_url = f"https://duckduckgo.com{q}"
+            target_url = "https://duckduckgo.com" + q
         elif not target_url.startswith('http'):
             target_url = 'https://' + target_url
 
