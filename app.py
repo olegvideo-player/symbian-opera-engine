@@ -20,7 +20,6 @@ SYMBIAN_UA = 'Mozilla/5.0 (SymbianOS/9.4; U; Series60/5.0 Nokia5800d-1/60.0.003;
 
 SPEED_DIAL = [
     ("YouTube Lite", "/yt"),
-    ("Поиск Web", "/search"),
     ("Google Lite", "https://google.com"),
     ("Википедия RU", "https://wikipedia.org"),
     ("Trashbox", "https://trashbox.ru"),
@@ -28,6 +27,7 @@ SPEED_DIAL = [
     ("GitHub", "https://github.com"),
     ("Хабр", "https://habr.com"),
     ("Новости", "https://lenta.ru"),
+    ("Погода", "https://wttr.in"),
 ]
 
 def build_url(scheme, netloc, path, query_dict=None):
@@ -42,19 +42,20 @@ def is_domain(text):
         return True
     return bool(re.match(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?$', t))
 
-def render_nav(curr_url="", no_img="0"):
+def render_nav(curr_url="", no_img="0", kb="1"):
     toggle_img = '0' if no_img == '1' else '1'
     enc_curr = urllib.parse.quote(curr_url, safe='')
-    extra_btn = f'<a href="/?url={enc_curr}&noimg={toggle_img}" style="color:#fff; text-decoration:none; background:#333; padding:3px 6px; border-radius:3px; margin-left:4px;">{"Вкл. фото" if no_img=="1" else "Без фото"}</a>' if curr_url else ''
+    extra_btn = f'<a href="/?url={enc_curr}&noimg={toggle_img}&kb={kb}" style="color:#fff; text-decoration:none; background:#333; padding:3px 6px; border-radius:3px; margin-left:4px;">{"Вкл. фото" if no_img=="1" else "Без фото"}</a>' if curr_url else ''
+    kb_attr = 'inputmode="none"' if kb == '0' else ''
     return f"""
     <div translate="no" style="background:#cc0000; color:#fff; padding:6px; font-family:sans-serif; font-size:12px; border-bottom:2px solid #880000;">
-        <a href="/?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[Меню]</a>
-        <a href="/search?noimg={no_img}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[Поиск]</a>
-        <a href="/yt" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[YouTube]</a>
+        <a href="/?noimg={no_img}&kb={kb}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[Меню]</a>
+        <a href="/yt?kb={kb}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[YouTube]</a>
         {extra_btn}
         <form action="/" method="get" style="margin-top:5px;">
-            <input type="text" name="url" value="{curr_url}" placeholder="Введите URL (google.com) или запрос..." style="width:75%; padding:4px; font-size:12px;">
+            <input type="text" name="url" value="{curr_url}" {kb_attr} placeholder="Введите URL (google.com) или запрос..." style="width:75%; padding:4px; font-size:12px;">
             <input type="hidden" name="noimg" value="{no_img}">
+            <input type="hidden" name="kb" value="{kb}">
             <input type="submit" value="Go" style="width:18%; padding:4px; background:#222; color:#fff; border:none;">
         </form>
     </div>
@@ -68,18 +69,21 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         params = urllib.parse.parse_qs(parsed.query)
         target_url = params.get('url', [''])[0].strip()
         no_img = params.get('noimg', ['0'])[0]
+        kb = params.get('kb', ['1'])[0]
 
         if not target_url:
             self.send_response(302)
-            self.send_header('Location', '/')
+            self.send_header('Location', f'/?noimg={no_img}&kb={kb}')
             self.end_headers()
             return
 
-        self.process_page(target_url, no_img, post_data=post_data)
+        self.process_page(target_url, no_img, kb, post_data=post_data)
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
+        kb = params.get('kb', ['1'])[0]
+        kb_attr = 'inputmode="none"' if kb == '0' else ''
 
         if parsed.path == '/img':
             img_url = params.get('url', [''])[0].strip()
@@ -106,58 +110,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
-        if parsed.path == '/search':
-            q = params.get('q', [''])[0].strip()
-            engine = params.get('eng', ['google'])[0]
-            no_img = params.get('noimg', ['0'])[0]
-
-            if q:
-                if is_domain(q):
-                    self.process_page(q, no_img)
-                    return
-
-                if engine == 'wiki':
-                    target = build_url("https", "ru.m.wikipedia.org", "/w/index.php", {"search": q})
-                elif engine == 'yt':
-                    self.send_response(302)
-                    self.send_header('Location', '/yt?q=' + urllib.parse.quote_plus(q))
-                    self.end_headers()
-                    return
-                else:
-                    target = build_url("https", "google.com", "/search", {"q": q, "gbv": "1"})
-                self.process_page(target, no_img)
-                return
-
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.end_headers()
-            html = f"""<!DOCTYPE html>
-            <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Поиск - Opera Mini</title></head>
-            <body translate="no" style="margin:0; font-family:sans-serif; background:#e5e5e5; color:#111;">
-                {render_nav("", no_img)}
-                <div style="padding:12px;">
-                    <div style="background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px;">
-                        <h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">Ручной поиск / Переход по URL</h3>
-                        <form action="/search" method="get">
-                            <input type="text" name="q" placeholder="Введите запрос или адрес сайта..." style="width:94%; padding:7px; margin-bottom:8px; border:1px solid #999; font-size:14px;">
-                            <div style="margin-bottom:10px; font-size:13px;">
-                                Поисковик:
-                                <select name="eng" style="padding:4px;">
-                                    <option value="google">Google Lite (Классический HTML)</option>
-                                    <option value="wiki">Википедия RU (Статьи)</option>
-                                    <option value="yt">YouTube Lite (Видео и каналы)</option>
-                                </select>
-                            </div>
-                            <input type="hidden" name="noimg" value="{no_img}">
-                            <input type="submit" value="Перейти / Найти" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;">
-                        </form>
-                    </div>
-                </div>
-            </body></html>"""
-            self.wfile.write(html.encode('utf-8'))
-            return
-
-        # YouTube Lite: поиск видео и каналов
         if parsed.path == '/yt':
             q = params.get('q', [''])[0].strip()
             self.send_response(200)
@@ -195,13 +147,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             except Exception:
                                 ch_name = m_ch.group(1)
                             ch_id = m_ch.group(2)
-                            ch_html = f'<div style="font-size:11px; margin-top:4px;">Канал: <a href="/yt_channel?id={ch_id}" style="color:#0055cc; font-weight:bold;">{ch_name}</a></div>'
+                            ch_html = f'<div style="font-size:11px; margin-top:4px;">Канал: <a href="/yt_channel?id={ch_id}&kb={kb}" style="color:#0055cc; font-weight:bold;">{ch_name}</a></div>'
 
                         img_raw = build_url("https", "ytimg.com", f"/vi/{vid}/mqdefault.jpg")
                         thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                         results_html += f"""
                         <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
-                            <a href="/yt_watch?v={vid}" style="text-decoration:none; color:#111;">
+                            <a href="/yt_watch?v={vid}&kb={kb}" style="text-decoration:none; color:#111;">
                                 <img src="{thumb}" width="120" align="left" style="margin-right:8px; border:1px solid #999;">
                                 <div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div>
                             </a>
@@ -220,11 +172,12 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>YouTube Symbian Lite</title></head>
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
-                {render_nav()}
+                {render_nav("", "0", kb)}
                 <div style="padding:8px; background:#f2f2f2; border-bottom:1px solid #ccc;">
                     <b style="color:#cc0000;">YouTube Lite (Видео и Каналы)</b>
                     <form action="/yt" method="get" style="margin-top:5px;">
-                        <input type="text" name="q" value="{q}" placeholder="Поиск видео или канала..." style="width:72%; padding:5px;">
+                        <input type="text" name="q" value="{q}" {kb_attr} placeholder="Поиск видео или канала..." style="width:72%; padding:5px;">
+                        <input type="hidden" name="kb" value="{kb}">
                         <input type="submit" value="Найти" style="width:22%; padding:5px; background:#cc0000; color:#fff; border:none; font-weight:bold;">
                     </form>
                 </div>
@@ -233,7 +186,6 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             self.wfile.write(html.encode('utf-8'))
             return
 
-        # Страница канала YouTube (через официальный XML/RSS-фид канала)
         if parsed.path == '/yt_channel':
             cid = params.get('id', [''])[0].strip()
             self.send_response(200)
@@ -257,7 +209,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     thumb = "/img?url=" + urllib.parse.quote(img_raw, safe='')
                     vids_html += f"""
                     <div style="border-bottom:1px solid #ccc; padding:8px 0; overflow:hidden;">
-                        <a href="/yt_watch?v={vid}" style="text-decoration:none; color:#111;">
+                        <a href="/yt_watch?v={vid}&kb={kb}" style="text-decoration:none; color:#111;">
                             <img src="{thumb}" width="120" align="left" style="margin-right:8px; border:1px solid #999;">
                             <div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div>
                         </a>
@@ -266,7 +218,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 html = f"""<!DOCTYPE html>
                 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{author_name}</title></head>
                 <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
-                    {render_nav()}
+                    {render_nav("", "0", kb)}
                     <div style="padding:8px; background:#222; color:#fff;">
                         <b>Канал: {author_name}</b>
                     </div>
@@ -274,10 +226,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 </body></html>"""
                 self.wfile.write(html.encode('utf-8'))
             except Exception as e:
-                self.wfile.write(f"{render_nav()}<p>Ошибка загрузки канала: {e}</p>".encode('utf-8'))
+                self.wfile.write(f"{render_nav('', '0', kb)}<p>Ошибка загрузки канала: {e}</p>".encode('utf-8'))
             return
 
-        # Страница просмотра ролика (описание, статистика, канал, плеер)
         if parsed.path == '/yt_watch':
             vid = params.get('v', [''])[0].strip()
             self.send_response(200)
@@ -304,7 +255,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 m_c = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]+)".*?"author":"([^"]+)"', page_html)
                 if m_c:
                     ch_name = json.loads('"' + m_c.group(2).replace('"', '\\"') + '"')
-                    ch_link = f'<a href="/yt_channel?id={m_c.group(1)}" style="color:#0055cc; font-weight:bold;">{ch_name}</a>'
+                    ch_link = f'<a href="/yt_channel?id={m_c.group(1)}&kb={kb}" style="color:#0055cc; font-weight:bold;">{ch_name}</a>'
                 m_d = re.search(r'"shortDescription":"([^"]*)"', page_html)
                 if m_d:
                     desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
@@ -316,15 +267,12 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             html = f"""<!DOCTYPE html>
             <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title></head>
             <body translate="no" style="margin:0; font-family:sans-serif; background:#fff; color:#111;">
-                {render_nav()}
+                {render_nav("", "0", kb)}
                 <div style="padding:8px;">
                     <iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe>
                     <h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3>
                     <div style="font-size:12px; color:#555; margin-bottom:6px;">
                         Автор: {ch_link or 'Неизвестен'} | {views}
-                    </div>
-                    <div style="background:#f5f5f5; padding:6px; border:1px solid #ddd; font-size:11px; color:#444; margin-bottom:8px;">
-                        Примечание: лайки и отправка комментариев недоступны без авторизации Google (ограничение API). Для просмотра видео без VPN используй ByeDPI на телефоне или кнопку ниже.
                     </div>
                     <div style="margin:8px 0;">
                         <a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">Открыть в приложении YouTube</a>
@@ -332,7 +280,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     <div style="font-size:12px; color:#222; border-top:1px solid #ccc; padding-top:8px; margin-top:8px;">
                         {desc}
                     </div>
-                    <div style="margin-top:12px;"><a href="/yt" style="color:#cc0000;">&larr; Назад к поиску</a></div>
+                    <div style="margin-top:12px;"><a href="/yt?kb={kb}" style="color:#cc0000;">&larr; Назад к поиску</a></div>
                 </div>
             </body></html>"""
             self.wfile.write(html.encode('utf-8'))
@@ -343,7 +291,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
         if not target_url and 'form_action' in params:
             action = params.get('form_action', [''])[0]
-            extra = {k: v[0] for k, v in params.items() if k not in ('form_action', 'noimg')}
+            extra = {k: v[0] for k, v in params.items() if k not in ('form_action', 'noimg', 'kb')}
             sep = '&' if '?' in action else '?'
             target_url = action + (sep + urllib.parse.urlencode(extra) if extra else '')
 
@@ -354,7 +302,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
             tiles = ""
             for idx, (title, link) in enumerate(SPEED_DIAL):
-                href = f"{link}?noimg={no_img}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&noimg={no_img}"
+                href = f"{link}?noimg={no_img}&kb={kb}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&noimg={no_img}&kb={kb}"
                 tiles += f'''
                 <td width="33%" align="center" style="padding:4px;">
                     <a href="{href}" style="display:block; background:#fff; border:2px solid #ccc; border-radius:6px; padding:12px 4px; text-decoration:none; color:#222; font-weight:bold; font-size:12px;">
@@ -364,6 +312,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 </td>'''
                 if (idx + 1) % 3 == 0:
                     tiles += "</tr><tr>"
+
+            toggle_kb = '0' if kb == '1' else '1'
+            kb_label = 'Включена (Отключить для кнопочных)' if kb == '1' else 'Отключена (Кнопочный режим)'
 
             html = f"""<!DOCTYPE html>
             <html lang="ru">
@@ -376,30 +327,50 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 <div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">
                     <div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)</div>
                     <form action="/" method="get" style="margin:0;">
-                        <input type="text" name="url" placeholder="Введите URL (google.com) или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
+                        <input type="text" name="url" {kb_attr} placeholder="Введите URL (google.com) или запрос..." style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">
                         <input type="hidden" name="noimg" value="{no_img}">
+                        <input type="hidden" name="kb" value="{kb}">
                         <input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;">
                     </form>
                 </div>
-                <div style="padding:6px; background:#d0d0d0; font-size:11px; border-bottom:1px solid #aaa;">
-                    Облачный режим: <b>ВКЛ</b> | 
-                    Картинки: <a href="/?noimg={'0' if no_img=='1' else '1'}" style="color:#cc0000; font-weight:bold;">
-                        {'Отключены (Включить)' if no_img=='1' else 'Включены (Отключить)'}
+                <div style="padding:6px; background:#d0d0d0; font-size:11px; border-bottom:1px solid #aaa; line-height:1.5;">
+                    Картинки: <a href="/?noimg={'0' if no_img=='1' else '1'}&kb={kb}" style="color:#cc0000; font-weight:bold;">
+                        {'Выкл (Вкл)' if no_img=='1' else 'Вкл (Выкл)'}
+                    </a> | 
+                    Экранная клав.: <a href="/?noimg={no_img}&kb={toggle_kb}" style="color:#cc0000; font-weight:bold;">
+                        {kb_label}
                     </a>
                 </div>
                 <div style="padding:6px;">
                     <table width="100%" cellspacing="0" cellpadding="0">
                         <tr>{tiles}</tr>
                     </table>
+                    <!-- Нижняя ровная полоска для ввода URL или поиска -->
+                    <div style="padding:4px; margin-top:4px;">
+                        <form action="/" method="get" style="margin:0; background:#fff; border:2px solid #ccc; border-radius:6px; padding:6px;">
+                            <table width="100%" cellspacing="0" cellpadding="0">
+                                <tr>
+                                    <td style="padding-right:6px;">
+                                        <input type="text" name="url" {kb_attr} placeholder="Нажмите для ввода адреса или поиска..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #aaa; border-radius:4px; font-size:13px;">
+                                    </td>
+                                    <td width="65">
+                                        <input type="hidden" name="noimg" value="{no_img}">
+                                        <input type="hidden" name="kb" value="{kb}">
+                                        <input type="submit" value="Найти" style="width:100%; padding:8px 0; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:13px;">
+                                    </td>
+                                </tr>
+                            </table>
+                        </form>
+                    </div>
                 </div>
             </body>
             </html>"""
             self.wfile.write(html.encode('utf-8'))
             return
 
-        self.process_page(target_url, no_img)
+        self.process_page(target_url, no_img, kb)
 
-    def process_page(self, target_url, no_img="0", post_data=None):
+    def process_page(self, target_url, no_img="0", kb="1", post_data=None):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.end_headers()
@@ -407,7 +378,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         if 'youtube.com' in target_url or 'youtu.be/' in target_url:
             m = re.search(r'(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})', target_url)
             if m:
-                self.wfile.write(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}'>".encode('utf-8'))
+                self.wfile.write(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}&kb={kb}'>".encode('utf-8'))
                 return
 
         if not is_domain(target_url):
@@ -464,7 +435,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     return f'href="{href}"'
                 full_url = urllib.parse.urljoin(final_url, href)
                 enc = urllib.parse.quote(full_url, safe='')
-                return f'href="/?url={enc}&noimg={no_img}"'
+                return f'href="/?url={enc}&noimg={no_img}&kb={kb}"'
             content = re.sub(r'href=["\']([^"\']+)["\']', fix_link, content, flags=re.IGNORECASE)
 
             def fix_form(m):
@@ -476,15 +447,15 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 full_act = urllib.parse.urljoin(final_url, raw_act)
                 if method == 'post':
                     enc_act = urllib.parse.quote(full_act, safe='')
-                    return f'<form action="/?url={enc_act}&noimg={no_img}" method="post">'
-                return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}"><input type="hidden" name="noimg" value="{no_img}">'
+                    return f'<form action="/?url={enc_act}&noimg={no_img}&kb={kb}" method="post">'
+                return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}"><input type="hidden" name="noimg" value="{no_img}"><input type="hidden" name="kb" value="{kb}">'
             content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
 
-            content = render_nav(final_url, no_img) + f'<div style="font-family:sans-serif; font-size:14px; line-height:1.4; padding:6px; background:#fff; color:#111;">{content}</div>'
+            content = render_nav(final_url, no_img, kb) + f'<div style="font-family:sans-serif; font-size:14px; line-height:1.4; padding:6px; background:#fff; color:#111;">{content}</div>'
             self.wfile.write(content.encode('utf-8'))
 
         except Exception as e:
-            err = f"""{render_nav()}<div style="font-family:sans-serif; padding:15px;"><h3 style="color:#cc0000;">Не удалось открыть страницу</h3><p>{e}</p></div>"""
+            err = f"""{render_nav('', '0', kb)}<div style="font-family:sans-serif; padding:15px;"><h3 style="color:#cc0000;">Не удалось открыть страницу</h3><p>{e}</p></div>"""
             self.wfile.write(err.encode('utf-8'))
 
 if __name__ == '__main__':
