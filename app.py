@@ -8,8 +8,9 @@ from helpers import (
     opener, HEADERS, SYMBIAN_UA, HISTORY_LIST, add_history,
     LANGS, SPEED_DIAL_URLS, SPEED_DIAL_ICONS, get_cfg, cfg_qs,
     build_url, is_domain, yt_thumb, theme_css, hidden_inputs,
-    render_nav, fetch_search_results, fetch_yt_comments
+    render_nav, render_search_header, fetch_search_results, fetch_yt_comments
 )
+
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
     def do_POST(self):
