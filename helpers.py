@@ -379,22 +379,44 @@ def fetch_yt_comments(page_html):
     comments = []
     try:
         m_key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', page_html)
-        m_tok = re.search(r'"continuationCommand":\{"token":"([^"]+)"', page_html)
-        if not m_key or not m_tok:
+        toks = re.findall(r'"continuationCommand":\{"token":"([^"]+)"', page_html)
+        if not m_key or not toks:
             return comments
         api_key = m_key.group(1)
-        token = m_tok.group(1)
         yt_host = "www." + "youtube.com"
         api_url = f"https://{yt_host}/youtubei/v1/next?key={api_key}"
         ctx_obj = {"client": {"clientName": "WEB", "clientVersion": "2.20240501.00.00", "hl": "ru"}}
-        payload = json.dumps({"context": ctx_obj, "continuation": token}).encode('utf-8')
-        req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json', 'User-Agent': HEADERS['User-Agent']})
-        resp_raw = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
-        data = json.loads(resp_raw)
 
+        resp_raw = ""
+        for tok in toks[:3]:
+            try:
+                payload = json.dumps({"context": ctx_obj, "continuation": tok}).encode('utf-8')
+                req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json', 'User-Agent': HEADERS['User-Agent']})
+                r_txt = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
+                if "commentEntityPayload" in r_txt or "commentRenderer" in r_txt:
+                    resp_raw = r_txt
+                    break
+            except Exception:
+                continue
+
+        if not resp_raw:
+            return comments
+
+        # Связываем каждый commentId с точным токеном его ветки ответов из commentThreadRenderer
+        reply_tok_map = {}
+        for th_blk in resp_raw.split('"commentThreadRenderer":')[1:]:
+            m_cid = re.search(r'"commentId":"([^"]+)"', th_blk)
+            if m_cid and '"replies":' in th_blk:
+                rep_part = th_blk.split('"replies":', 1)[1][:1500]
+                m_rt = re.search(r'"token":"([^"]+)"', rep_part)
+                if m_rt:
+                    reply_tok_map[m_cid.group(1)] = m_rt.group(1)
+
+        data = json.loads(resp_raw)
         for mut in data.get("frameworkUpdates", {}).get("entityBatchUpdate", {}).get("mutations", []):
             ce = mut.get("payload", {}).get("commentEntityPayload")
             if ce:
+                c_id = ce.get("properties", {}).get("commentId", "")
                 a_obj = ce.get("author", {})
                 author = a_obj.get("displayName", "User")
                 ch_id = a_obj.get("channelId", "")
@@ -403,18 +425,36 @@ def fetch_yt_comments(page_html):
                 rep_cnt = ce.get("toolbar", {}).get("replyCount", "").strip()
                 if text:
                     comments.append({
-                        'author': author, 'ch_id': ch_id,
+                        'id': c_id, 'author': author, 'ch_id': ch_id,
                         'text': text[:400], 'likes': likes, 'rep_cnt': rep_cnt, 'replies': []
                     })
                 if len(comments) >= 15:
                     break
 
-        rep_toks = re.findall(r'"continuationCommand":\{"token":"([^"]+)"', resp_raw)
-        idx_tok = 0
+        if not comments:
+            for blk in resp_raw.split('"commentRenderer":')[1:]:
+                m_a = re.search(r'"authorText":\{"simpleText":"([^"]+)"\}', blk)
+                m_c = re.search(r'"browseId":"(UC[a-zA-Z0-9_-]{20,})"', blk)
+                m_t = re.search(r'"contentText":\{"runs":\[\{"text":"([^"]+)"\}', blk)
+                if m_a and m_t:
+                    try:
+                        txt = json.loads('"' + m_t.group(1).replace('"', '\\"') + '"')
+                    except Exception:
+                        txt = m_t.group(1)
+                    comments.append({
+                        'id': '', 'author': m_a.group(1),
+                        'ch_id': m_c.group(1) if m_c else "",
+                        'text': txt[:400], 'likes': "", 'rep_cnt': "", 'replies': []
+                    })
+                if len(comments) >= 15:
+                    break
+
+        # Загружаем реальные тексты ответов по точному токену каждого комментария
+        loaded_threads = 0
         for c_item in comments:
-            if c_item['rep_cnt'] and idx_tok < len(rep_toks) and idx_tok < 5:
-                r_tok = rep_toks[idx_tok]
-                idx_tok += 1
+            r_tok = reply_tok_map.get(c_item.get('id', ''))
+            if r_tok and loaded_threads < 6:
+                loaded_threads += 1
                 try:
                     r_pay = json.dumps({"context": ctx_obj, "continuation": r_tok}).encode('utf-8')
                     r_req = urllib.request.Request(api_url, data=r_pay, headers={'Content-Type': 'application/json', 'User-Agent': HEADERS['User-Agent']})
@@ -431,13 +471,31 @@ def fetch_yt_comments(page_html):
                                     'ch_id': ra.get("channelId", ""),
                                     'text': r_txt[:300]
                                 })
-                            if len(c_item['replies']) >= 4:
+                            if len(c_item['replies']) >= 5:
+                                break
+                    if not c_item['replies']:
+                        for r_blk in r_raw.split('"commentRenderer":')[1:]:
+                            ma = re.search(r'"authorText":\{"simpleText":"([^"]+)"\}', r_blk)
+                            mc = re.search(r'"browseId":"(UC[a-zA-Z0-9_-]{20,})"', r_blk)
+                            mt = re.search(r'"contentText":\{"runs":\[\{"text":"([^"]+)"\}', r_blk)
+                            if ma and mt:
+                                try:
+                                    rtx = json.loads('"' + mt.group(1).replace('"', '\\"') + '"')
+                                except Exception:
+                                    rtx = mt.group(1)
+                                c_item['replies'].append({
+                                    'author': ma.group(1),
+                                    'ch_id': mc.group(1) if mc else "",
+                                    'text': rtx[:300]
+                                })
+                            if len(c_item['replies']) >= 5:
                                 break
                 except Exception:
                     pass
     except Exception:
         pass
     return comments
+
 
 class FakeResp:
     def __init__(self, url, html_text):
