@@ -398,3 +398,18 @@ def fetch_yt_comments(page_html):
     except Exception:
         pass
     return comments
+def smart_open(target_url, post_data, req_headers):
+    try:
+        req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
+        return opener.open(req, timeout=10)
+    except Exception:
+        if not post_data:
+            p = urllib.parse.urlparse(target_url)
+            tr_host = p.netloc.replace("-", "--").replace(".", "-") + ".translate." + "goog"
+            sep = "&" if p.query else ""
+            tr_q = p.query + sep + "_x_tr_sl=auto&_x_tr_tl=ru&_x_tr_hl=ru"
+            tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", tr_q, ""))
+            tr_headers = dict(req_headers)
+            tr_headers['User-Agent'] = HEADERS['User-Agent']
+            return opener.open(urllib.request.Request(tr_url, headers=tr_headers), timeout=12)
+        raise
