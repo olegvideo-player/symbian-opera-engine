@@ -306,7 +306,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                     return
                 raw_bytes = resp.read()
                 m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
-                content = raw_bytes.decode(m_cs.group(1) if m_cs else 'utf-8', errors='ignore')
+                if not m_cs:
+                    m_cs = re.search(rb'charset=["\']?([a-zA-Z0-9_-]+)', raw_bytes[:2000], re.IGNORECASE)
+                enc = (m_cs.group(1).decode('ascii') if isinstance(m_cs.group(1), bytes) else m_cs.group(1)) if m_cs else 'utf-8'
+                try:
+                    content = raw_bytes.decode(enc, errors='ignore')
+                except Exception:
+                    content = raw_bytes.decode('utf-8', errors='ignore')
 
             m_pt = re.search(r'<title[^>]*>(.*?)</title>', content, flags=re.DOTALL | re.IGNORECASE)
             add_history(re.sub(r'<[^>]+>', '', m_pt.group(1)).strip() if m_pt else final_url, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
