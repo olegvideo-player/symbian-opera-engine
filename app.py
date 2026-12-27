@@ -1,7 +1,6 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 import urllib.parse
-import urllib.error
 import re
 import os
 import json
@@ -10,7 +9,7 @@ from helpers import (
     LANGS, SPEED_DIAL_URLS, SPEED_DIAL_ICONS, get_cfg, cfg_qs,
     build_url, is_domain, yt_thumb, theme_css, hidden_inputs,
     render_nav, render_search_header, fetch_search_results,
-    fetch_image_results, fetch_yt_comments
+    fetch_image_results, fetch_yt_comments, smart_open
 )
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
@@ -111,29 +110,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         items_html = ""
         for item in HISTORY_LIST:
             badge = "&#128269;" if item['kind'] == 'search' else ("&#9654;" if item['kind'] == 'yt' else "&#127760;")
-            items_html += (
-                f'<div style="border-bottom:1px solid #888; padding:8px 0;">'
-                f'<span style="font-size:11px; opacity:0.6;">[{item["time"]}] {badge}</span> '
-                f'<a href="{item["url"]}" style="font-weight:bold; text-decoration:none;">{item["title"]}</a></div>'
-            )
+            items_html += f'<div style="border-bottom:1px solid #888; padding:8px 0;"><span style="font-size:11px; opacity:0.6;">[{item["time"]}] {badge}</span> <a href="{item["url"]}" style="font-weight:bold; text-decoration:none;">{item["title"]}</a></div>'
         if not items_html:
             items_html = f'<p style="opacity:0.7;">{t["hist_empty"]}</p>'
         clear_btn = ""
         if HISTORY_LIST:
-            clear_btn = (
-                f'<a href="/history?clear=1&{cfg_qs(cfg)}" style="display:inline-block; background:#333; '
-                f'color:#fff; padding:6px 10px; text-decoration:none; border-radius:4px; font-size:12px; margin-bottom:8px;">'
-                f'{t["hist_clear"]}</a>'
-            )
-        self.send_html(
-            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            f'<title>{t["hist_title"]}</title>{theme_css(cfg)}</head>'
-            f'<body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}'
-            f'<div class="page-box" style="padding:10px;">'
-            f'<h3 style="margin:0 0 8px 0; color:#cc0000; font-size:16px;">&#128339; {t["hist_title"]}</h3>'
-            f'{clear_btn}{items_html}</div></body></html>'
-        )
+            clear_btn = f'<a href="/history?clear=1&{cfg_qs(cfg)}" style="display:inline-block; background:#333; color:#fff; padding:6px 10px; text-decoration:none; border-radius:4px; font-size:12px; margin-bottom:8px;">{t["hist_clear"]}</a>'
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["hist_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:10px;"><h3 style="margin:0 0 8px 0; color:#cc0000; font-size:16px;">&#128339; {t["hist_title"]}</h3>{clear_btn}{items_html}</div></body></html>')
 
     def handle_images(self, params, cfg):
         q = params.get('q', [''])[0].strip()
@@ -146,16 +129,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             prox_big = "/img?url=" + urllib.parse.quote(sel_img, safe='')
             enc_q = urllib.parse.quote(q, safe='')
             enc_src = urllib.parse.quote(sel_src or sel_img, safe='')
-            viewer_html = (
-                f'<div class="card" style="background:#000!important;color:#fff!important;padding:8px;border-bottom:2px solid #ffcc00;">'
-                f'<div style="text-align:right;margin-bottom:4px;"><a href="/images?q={enc_q}&{cfg_qs(cfg)}" '
-                f'style="color:#fff;background:#333;padding:3px 8px;border-radius:50%;text-decoration:none;font-weight:bold;">X</a></div>'
-                f'<div style="text-align:center;"><img src="{prox_big}" style="max-width:100%;max-height:280px;border-radius:6px;"></div>'
-                f'<div style="font-weight:bold;font-size:14px;margin-top:8px;">{sel_title or q}</div>'
-                f'<div style="margin-top:8px;"><a href="{prox_big}" target="_blank" '
-                f'style="display:inline-block;background:#ffcc00;color:#000;padding:6px 12px;border-radius:4px;text-decoration:none;font-weight:bold;font-size:12px;">Скачать фото</a>'
-                f'<a href="/?url={enc_src}&{cfg_qs(cfg)}" style="display:inline-block;background:#333;color:#fff;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:12px;margin-left:6px;">Источник</a></div></div>'
-            )
+            viewer_html = f'<div class="card" style="background:#000!important;color:#fff!important;padding:8px;border-bottom:2px solid #ffcc00;"><div style="text-align:right;margin-bottom:4px;"><a href="/images?q={enc_q}&{cfg_qs(cfg)}" style="color:#fff;background:#333;padding:3px 8px;border-radius:50%;text-decoration:none;font-weight:bold;">X</a></div><div style="text-align:center;"><img src="{prox_big}" style="max-width:100%;max-height:280px;border-radius:6px;"></div><div style="font-weight:bold;font-size:14px;margin-top:8px;">{sel_title or q}</div><div style="margin-top:8px;"><a href="{prox_big}" target="_blank" style="display:inline-block;background:#ffcc00;color:#000;padding:6px 12px;border-radius:4px;text-decoration:none;font-weight:bold;font-size:12px;">Скачать фото</a><a href="/?url={enc_src}&{cfg_qs(cfg)}" style="display:inline-block;background:#333;color:#fff;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:12px;margin-left:6px;">Источник</a></div></div>'
         grid_html = ""
         enc_q = urllib.parse.quote(q, safe='')
         for title, thumb, full, page_u in imgs:
@@ -163,81 +137,17 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             enc_full = urllib.parse.quote(full, safe='')
             enc_ti = urllib.parse.quote(title[:60], safe='')
             enc_pu = urllib.parse.quote(page_u, safe='')
-            grid_html += (
-                f'<a href="/images?q={enc_q}&view={enc_full}&t={enc_ti}&src={enc_pu}&{cfg_qs(cfg)}" '
-                f'style="display:inline-block;width:47%;margin:1%;vertical-align:top;text-decoration:none;">'
-                f'<img src="{prox_th}" style="width:100%;height:115px;object-fit:cover;border-radius:6px;border:1px solid #666;"></a>'
-            )
-        self.send_html(
-            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            f'<title>{q}</title>{theme_css(cfg)}</head>'
-            f'<body translate="no" style="margin:0; font-family:sans-serif;">'
-            f'{render_nav(cfg, q)}{render_search_header(cfg["se"], q, cfg, "img")}{viewer_html}'
-            f'<div class="page-box" style="padding:6px;">{grid_html or "<p>Картинки не найдены.</p>"}</div></body></html>'
-        )
+            grid_html += f'<a href="/images?q={enc_q}&view={enc_full}&t={enc_ti}&src={enc_pu}&{cfg_qs(cfg)}" style="display:inline-block;width:47%;margin:1%;vertical-align:top;text-decoration:none;"><img src="{prox_th}" style="width:100%;height:115px;object-fit:cover;border-radius:6px;border:1px solid #666;"></a>'
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{q}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, q)}{render_search_header(cfg["se"], q, cfg, "img")}{viewer_html}<div class="page-box" style="padding:6px;">{grid_html or "<p>Картинки не найдены.</p>"}</div></body></html>')
 
     def handle_search_home(self, cfg, t, kb_attr):
-        self.send_html(
-            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            f'<title>{t["find"]}</title>{theme_css(cfg)}</head>'
-            f'<body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}'
-            f'<div style="padding:12px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;">'
-            f'<h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">{t["find"]}</h3>'
-            f'<form action="/" method="get">'
-            f'<input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:94%; padding:7px; margin-bottom:8px; font-size:14px;">'
-            f'<div style="margin-bottom:10px; font-size:13px;">{t["search_lbl"]}:'
-            f'<select name="se" style="padding:5px; width:100%; margin-top:4px;">'
-            f'<option value="yandex" {"selected" if cfg["se"]=="yandex" else ""}>Яндекс (Рунет)</option>'
-            f'<option value="google" {"selected" if cfg["se"]=="google" else ""}>Google Lite</option>'
-            f'<option value="ddg" {"selected" if cfg["se"]=="ddg" else ""}>DuckDuckGo Lite</option>'
-            f'<option value="wiki" {"selected" if cfg["se"]=="wiki" else ""}>Википедия RU</option>'
-            f'</select></div>{hidden_inputs(cfg)}'
-            f'<input type="submit" value="{t["find"]}" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;">'
-            f'</form></div></div></body></html>'
-        )
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["find"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:12px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;"><h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">{t["find"]}</h3><form action="/" method="get"><input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:94%; padding:7px; margin-bottom:8px; font-size:14px;"><div style="margin-bottom:10px; font-size:13px;">{t["search_lbl"]}:<select name="se" style="padding:5px; width:100%; margin-top:4px;"><option value="yandex" {"selected" if cfg["se"]=="yandex" else ""}>Яндекс (Рунет)</option><option value="google" {"selected" if cfg["se"]=="google" else ""}>Google Lite</option><option value="ddg" {"selected" if cfg["se"]=="ddg" else ""}>DuckDuckGo Lite</option><option value="wiki" {"selected" if cfg["se"]=="wiki" else ""}>Википедия RU</option></select></div>{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;"></form></div></div></body></html>')
 
     def handle_settings(self, params, cfg, t):
         back_url = params.get('back', [''])[0].strip()
         def sel(k, val):
             return 'selected' if cfg[k] == val else ''
-        self.send_html(
-            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            f'<title>{t["set_title"]}</title>{theme_css(cfg)}</head>'
-            f'<body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, back_url)}'
-            f'<div style="padding:10px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;">'
-            f'<h3 style="margin:0 0 12px 0; color:#cc0000; font-size:16px;">&#9881; {t["set_title"]}</h3>'
-            f'<form action="/" method="get"><input type="hidden" name="url" value="{back_url}">'
-            f'<div style="margin-bottom:10px;"><b>{t["search_lbl"]}:</b><select name="se" style="width:100%; padding:7px;">'
-            f'<option value="yandex" {sel("se","yandex")}>Яндекс (Yandex)</option>'
-            f'<option value="google" {sel("se","google")}>Google Lite</option>'
-            f'<option value="ddg" {sel("se","ddg")}>DuckDuckGo Lite</option>'
-            f'<option value="wiki" {sel("se","wiki")}>Википедия (Wikipedia)</option></select></div>'
-            f'<div style="margin-bottom:10px;"><b>{t["lang_lbl"]}:</b><select name="lang" style="width:100%; padding:7px;">'
-            f'<option value="ru" {sel("lang","ru")}>Русский</option>'
-            f'<option value="en" {sel("lang","en")}>English</option>'
-            f'<option value="es" {sel("lang","es")}>Español</option></select></div>'
-            f'<div style="margin-bottom:10px;"><b>{t["theme_lbl"]}:</b><select name="theme" style="width:100%; padding:7px;">'
-            f'<option value="auto" {sel("theme","auto")}>{t["theme_auto"]}</option>'
-            f'<option value="light" {sel("theme","light")}>{t["theme_light"]}</option>'
-            f'<option value="dark" {sel("theme","dark")}>{t["theme_dark"]}</option></select></div>'
-            f'<div style="margin-bottom:10px;"><b>{t["sound_lbl"]}:</b><select name="mute" style="width:100%; padding:7px;">'
-            f'<option value="0" {sel("mute","0")}>{t["sound_on"]}</option>'
-            f'<option value="1" {sel("mute","1")}>{t["sound_off"]}</option></select></div>'
-            f'<div style="margin-bottom:10px;"><b>{t["img_lbl"]}:</b><select name="noimg" style="width:100%; padding:7px;">'
-            f'<option value="0" {sel("noimg","0")}>{t["img_yes"]}</option>'
-            f'<option value="1" {sel("noimg","1")}>{t["img_no"]}</option></select></div>'
-            f'<div style="margin-bottom:10px;"><b>{t["kb_lbl"]}:</b><select name="kb" style="width:100%; padding:7px;">'
-            f'<option value="1" {sel("kb","1")}>{t["kb_yes"]}</option>'
-            f'<option value="0" {sel("kb","0")}>{t["kb_no"]}</option></select></div>'
-            f'<div style="margin-bottom:14px;"><b>{t["font_lbl"]}:</b><select name="font" style="width:100%; padding:7px;">'
-            f'<option value="norm" {sel("font","norm")}>{t["font_norm"]}</option>'
-            f'<option value="big" {sel("font","big")}>{t["font_big"]}</option></select></div>'
-            f'<input type="submit" value="{t["save"]}" style="width:100%; padding:10px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold;">'
-            f'</form></div></div></body></html>'
-        )
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["set_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, back_url)}<div style="padding:10px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;"><h3 style="margin:0 0 12px 0; color:#cc0000; font-size:16px;">&#9881; {t["set_title"]}</h3><form action="/" method="get"><input type="hidden" name="url" value="{back_url}"><div style="margin-bottom:10px;"><b>{t["search_lbl"]}:</b><select name="se" style="width:100%; padding:7px;"><option value="yandex" {sel("se","yandex")}>Яндекс (Yandex)</option><option value="google" {sel("se","google")}>Google Lite</option><option value="ddg" {sel("se","ddg")}>DuckDuckGo Lite</option><option value="wiki" {sel("se","wiki")}>Википедия (Wikipedia)</option></select></div><div style="margin-bottom:10px;"><b>{t["lang_lbl"]}:</b><select name="lang" style="width:100%; padding:7px;"><option value="ru" {sel("lang","ru")}>Русский</option><option value="en" {sel("lang","en")}>English</option><option value="es" {sel("lang","es")}>Español</option></select></div><div style="margin-bottom:10px;"><b>{t["theme_lbl"]}:</b><select name="theme" style="width:100%; padding:7px;"><option value="auto" {sel("theme","auto")}>{t["theme_auto"]}</option><option value="light" {sel("theme","light")}>{t["theme_light"]}</option><option value="dark" {sel("theme","dark")}>{t["theme_dark"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["sound_lbl"]}:</b><select name="mute" style="width:100%; padding:7px;"><option value="0" {sel("mute","0")}>{t["sound_on"]}</option><option value="1" {sel("mute","1")}>{t["sound_off"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["img_lbl"]}:</b><select name="noimg" style="width:100%; padding:7px;"><option value="0" {sel("noimg","0")}>{t["img_yes"]}</option><option value="1" {sel("noimg","1")}>{t["img_no"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["kb_lbl"]}:</b><select name="kb" style="width:100%; padding:7px;"><option value="1" {sel("kb","1")}>{t["kb_yes"]}</option><option value="0" {sel("kb","0")}>{t["kb_no"]}</option></select></div><div style="margin-bottom:14px;"><b>{t["font_lbl"]}:</b><select name="font" style="width:100%; padding:7px;"><option value="norm" {sel("font","norm")}>{t["font_norm"]}</option><option value="big" {sel("font","big")}>{t["font_big"]}</option></select></div><input type="submit" value="{t["save"]}" style="width:100%; padding:10px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold;"></form></div></div></body></html>')
 
     def handle_yt(self, params, cfg, t, kb_attr):
         q = params.get('q', [''])[0].strip()
@@ -267,29 +177,14 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                         except Exception:
                             ch_name = m_ch.group(1)
                         ch_html = f'<div style="font-size:11px; margin-top:4px;">{t["channel"]}: <a href="/yt_channel?id={m_ch.group(2)}&{cfg_qs(cfg)}" style="font-weight:bold;">{ch_name}</a></div>'
-                    results_html += (
-                        f'<div style="border-bottom:1px solid #888; padding:8px 0; overflow:hidden;">'
-                        f'<a href="/yt_watch?v={vid}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;">'
-                        f'<img src="{yt_thumb(vid)}" width="120" align="left" style="margin-right:8px; border:1px solid #888;">'
-                        f'<div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div></a>{ch_html}</div>'
-                    )
+                    results_html += f'<div style="border-bottom:1px solid #888; padding:8px 0; overflow:hidden;"><a href="/yt_watch?v={vid}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;"><img src="{yt_thumb(vid)}" width="120" align="left" style="margin-right:8px; border:1px solid #888;"><div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div></a>{ch_html}</div>'
                     if len(seen) >= 12:
                         break
             except Exception as e:
                 results_html = f"<p style='color:red;'>Error: {e}</p>"
         if not results_html:
             results_html = f'<p style="opacity:0.7;">{t["yt_hint"]}</p>'
-        self.send_html(
-            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            f'<title>{t["yt_title"]}</title>{theme_css(cfg)}</head>'
-            f'<body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}'
-            f'<div class="sub-bar" style="padding:8px; border-bottom:1px solid #aaa;"><b style="color:#cc0000;">{t["yt_title"]}</b>'
-            f'<form action="/yt" method="get" style="margin-top:5px;">'
-            f'<input type="text" name="q" value="{q}" {kb_attr} placeholder="{t["yt_ph"]}" style="width:72%; padding:5px;">'
-            f'{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:22%; padding:5px; background:#cc0000; color:#fff; border:none; font-weight:bold;">'
-            f'</form></div><div class="page-box" style="padding:8px;">{results_html}</div></body></html>'
-        )
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["yt_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="sub-bar" style="padding:8px; border-bottom:1px solid #aaa;"><b style="color:#cc0000;">{t["yt_title"]}</b><form action="/yt" method="get" style="margin-top:5px;"><input type="text" name="q" value="{q}" {kb_attr} placeholder="{t["yt_ph"]}" style="width:72%; padding:5px;">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:22%; padding:5px; background:#cc0000; color:#fff; border:none; font-weight:bold;"></form></div><div class="page-box" style="padding:8px;">{results_html}</div></body></html>')
 
     def handle_yt_channel(self, params, cfg):
         cid = params.get('id', [''])[0].strip()
@@ -318,25 +213,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         try:
             xml_data = opener.open(build_url("https", yt_host, "/feeds/videos.xml", {"channel_id": cid}), timeout=10).read().decode('utf-8', errors='ignore')
             entries = re.findall(r'<entry>.*?<yt:videoId>([^<]+)</yt:videoId>.*?<title>([^<]+)</title>', xml_data, flags=re.DOTALL)
-            vids_html = "".join(
-                f'<div style="border-bottom:1px solid #888; padding:8px 0; overflow:hidden;">'
-                f'<a href="/yt_watch?v={v}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;">'
-                f'<img src="{yt_thumb(v)}" width="120" align="left" style="margin-right:8px; border:1px solid #888;">'
-                f'<div style="font-weight:bold; font-size:13px; color:#cc0000;">{ti}</div></a></div>'
-                for v, ti in entries
-            )
+            vids_html = "".join(f'<div style="border-bottom:1px solid #888; padding:8px 0; overflow:hidden;"><a href="/yt_watch?v={v}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;"><img src="{yt_thumb(v)}" width="120" align="left" style="margin-right:8px; border:1px solid #888;"><div style="font-weight:bold; font-size:13px; color:#cc0000;">{ti}</div></a></div>' for v, ti in entries)
             ava_img = f'<img src="{avatar_proxy}" width="54" height="54" align="left" style="margin-right:10px; border-radius:50%; border:2px solid #fff;">' if avatar_proxy else ''
-            self.send_html(
-                f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-                f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-                f'<title>{author_name}</title>{theme_css(cfg)}</head>'
-                f'<body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}'
-                f'<div style="padding:10px; background:#222; color:#fff; overflow:hidden;">{ava_img}'
-                f'<div style="font-weight:bold; font-size:15px; padding-top:4px;">{author_name}</div>'
-                f'<div style="font-size:12px; color:#ccc;">{subs_text}</div></div>'
-                f'<div class="sub-bar" style="padding:8px; font-size:12px;">{desc_text}</div>'
-                f'<div class="page-box" style="padding:8px;">{vids_html}</div></body></html>'
-            )
+            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{author_name}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:10px; background:#222; color:#fff; overflow:hidden;">{ava_img}<div style="font-weight:bold; font-size:15px; padding-top:4px;">{author_name}</div><div style="font-size:12px; color:#ccc;">{subs_text}</div></div><div class="sub-bar" style="padding:8px; font-size:12px;">{desc_text}</div><div class="page-box" style="padding:8px;">{vids_html}</div></body></html>')
         except Exception as e:
             self.send_html(f"{render_nav(cfg)}<p>Error: {e}</p>")
 
@@ -366,96 +245,26 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
             for ca, ct, cl in fetch_yt_comments(page_html):
                 like_str = f" (+{cl})" if cl else ""
-                comments_html += (
-                    f'<div style="border-bottom:1px solid #888; padding:6px 0; font-size:12px;">'
-                    f'<div style="font-weight:bold; color:#cc0000;">{ca}{like_str}</div>'
-                    f'<div style="margin-top:2px;">{ct}</div></div>'
-                )
+                comments_html += f'<div style="border-bottom:1px solid #888; padding:6px 0; font-size:12px;"><div style="font-weight:bold; color:#cc0000;">{ca}{like_str}</div><div style="margin-top:2px;">{ct}</div></div>'
         except Exception:
             pass
         add_history(title, f"/yt_watch?v={vid}&{cfg_qs(cfg)}", "yt")
         ch_link = f'<a href="/yt_channel?id={ch_id}&{cfg_qs(cfg)}" style="font-weight:bold; text-decoration:underline;">{ch_name or t["channel"]}</a>' if ch_id else (ch_name or '—')
         embed_url = "https://www." + "youtube-nocookie.com" + "/embed/" + vid + ("?mute=1" if cfg['mute'] == '1' else "")
         yt_direct = build_url("https", yt_host, "/watch", {"v": vid})
-        self.send_html(
-            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            f'<title>{title}</title>{theme_css(cfg)}</head>'
-            f'<body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}'
-            f'<div class="page-box" style="padding:8px;">'
-            f'<iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe>'
-            f'<h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3>'
-            f'<div style="font-size:12px; opacity:0.8; margin-bottom:6px;">{t["author"]}: {ch_link} | {views}</div>'
-            f'<div style="margin:8px 0;"><a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">{t["open_yt"]}</a></div>'
-            f'<div style="font-size:12px; border-top:1px solid #888; padding-top:8px; margin-top:8px;">{desc}</div>'
-            f'<div style="margin-top:14px; border-top:2px solid #cc0000; padding-top:8px;">'
-            f'<b style="font-size:13px; color:#cc0000;">{t["comments_lbl"]}</b>'
-            f'<div style="margin-top:6px;">{comments_html or t["no_comments"]}</div></div></div></body></html>'
-        )
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:8px;"><iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe><h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3><div style="font-size:12px; opacity:0.8; margin-bottom:6px;">{t["author"]}: {ch_link} | {views}</div><div style="margin:8px 0;"><a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">{t["open_yt"]}</a></div><div style="font-size:12px; border-top:1px solid #888; padding-top:8px; margin-top:8px;">{desc}</div><div style="margin-top:14px; border-top:2px solid #cc0000; padding-top:8px;"><b style="font-size:13px; color:#cc0000;">{t["comments_lbl"]}</b><div style="margin-top:6px;">{comments_html or t["no_comments"]}</div></div></div></body></html>')
 
     def handle_home(self, cfg, t, kb_attr):
         tiles = ""
         for idx, link in enumerate(SPEED_DIAL_URLS):
-            if link.startswith('/'):
-                href = f"{link}?{cfg_qs(cfg)}"
-            else:
-                enc = urllib.parse.quote(link, safe='')
-                href = f"/?url={enc}&{cfg_qs(cfg)}"
-            icon = SPEED_DIAL_ICONS[idx]
-            name = t["sd"][idx]
-            tiles += (
-                f'<td width="33%" align="center" style="padding:4px;">'
-                f'<a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; '
-                f'padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{icon}{name}</a></td>'
-            )
+            href = f"{link}?{cfg_qs(cfg)}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&{cfg_qs(cfg)}"
+            tiles += f'<td width="33%" align="center" style="padding:4px;"><a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{SPEED_DIAL_ICONS[idx]}{t["sd"][idx]}</a></td>'
             if (idx + 1) % 3 == 0:
                 tiles += "</tr><tr>"
-        top_bar = (
-            f'<div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">'
-            f'<div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)'
-            f'<a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">&#128339; {t["hist"]}</a></div>'
-            f'<form action="/" method="get" style="margin:0;">'
-            f'<input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">'
-            f'{hidden_inputs(cfg)}<input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;"></form></div>'
-        )
-        bot_bar = (
-            f'<div style="padding:4px; margin-top:4px;">'
-            f'<form action="/" method="get" class="card" style="margin:0; border:2px solid #ccc; border-radius:6px; padding:6px;">'
-            f'<table width="100%" cellspacing="0" cellpadding="0"><tr>'
-            f'<td style="padding-right:6px;"><input type="text" name="url" {kb_attr} placeholder="{t["bottom_ph"]}" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #aaa; border-radius:4px; font-size:13px;"></td>'
-            f'<td width="70">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px 0; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:13px;"></td>'
-            f'</tr></table></form></div>'
-        )
-        fab_btn = (
-            f'<div style="position:fixed; right:10px; bottom:10px; z-index:99;">'
-            f'<a href="/settings?{cfg_qs(cfg)}" style="display:inline-block; background:#cc0000; color:#fff; text-decoration:none; font-weight:bold; font-size:14px; padding:9px 13px; border-radius:20px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.4);">&#9881; {t["settings"]}</a></div>'
-        )
-        page_html = (
-            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            f'<title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head>'
-            f'<body translate="no" style="margin:0; padding:0; font-family:sans-serif;">'
-            f'{top_bar}<div style="padding:6px; padding-bottom:55px;">'
-            f'<table width="100%" cellspacing="0" cellpadding="0"><tr>{tiles}</tr></table>'
-            f'{bot_bar}</div>{fab_btn}</body></html>'
-            def fetch_with_fallback(self, target_url, post_data, req_headers):
-        try:
-            req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
-            return opener.open(req, timeout=10)
-        except Exception:
-            if not post_data:
-                p = urllib.parse.urlparse(target_url)
-                tr_host = p.netloc.replace("-", "--").replace(".", "-") + ".translate." + "goog"
-                sep = "&" if p.query else ""
-                tr_q = p.query + sep + "_x_tr_sl=auto&_x_tr_tl=ru&_x_tr_hl=ru"
-                tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", tr_q, ""))
-                tr_headers = dict(req_headers)
-                tr_headers['User-Agent'] = HEADERS['User-Agent']
-                return opener.open(urllib.request.Request(tr_url, headers=tr_headers), timeout=12)
-            raise
-
-
-
+        top_bar = f'<div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;"><div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)<a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">&#128339; {t["hist"]}</a></div><form action="/" method="get" style="margin:0;"><input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">{hidden_inputs(cfg)}<input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;"></form></div>'
+        bot_bar = f'<div style="padding:4px; margin-top:4px;"><form action="/" method="get" class="card" style="margin:0; border:2px solid #ccc; border-radius:6px; padding:6px;"><table width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding-right:6px;"><input type="text" name="url" {kb_attr} placeholder="{t["bottom_ph"]}" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #aaa; border-radius:4px; font-size:13px;"></td><td width="70">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px 0; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:13px;"></td></tr></table></form></div>'
+        fab_btn = f'<div style="position:fixed; right:10px; bottom:10px; z-index:99;"><a href="/settings?{cfg_qs(cfg)}" style="display:inline-block; background:#cc0000; color:#fff; text-decoration:none; font-weight:bold; font-size:14px; padding:9px 13px; border-radius:20px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.4);">&#9881; {t["settings"]}</a></div>'
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; padding:0; font-family:sans-serif;">{top_bar}<div style="padding:6px; padding-bottom:55px;"><table width="100%" cellspacing="0" cellpadding="0"><tr>{tiles}</tr></table>{bot_bar}</div>{fab_btn}</body></html>')
 
     def process_page(self, target_url, cfg, post_data=None, ref_url=""):
         t = LANGS[cfg['lang']]
@@ -469,21 +278,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             add_history(target_url, f"/?url={urllib.parse.quote(target_url)}&{cfg_qs(cfg)}", "search")
             engine_name, res_list = fetch_search_results(target_url, cfg['se'], cfg)
             search_hdr = render_search_header(cfg['se'], target_url, cfg, "web")
-            items_html = "".join(
-                f'<div style="border-bottom:1px solid #888; padding:8px 0;">'
-                f'<a href="/?url={urllib.parse.quote(u, safe="")}&{cfg_qs(cfg)}" style="font-weight:bold; font-size:14px; text-decoration:none;">{ti}</a>'
-                f'<div style="font-size:11px; color:#2e7d32; word-break:break-all;">{u}</div>'
-                f'<div style="font-size:12px; margin-top:3px; opacity:0.85;">{sn}</div></div>'
-                for ti, u, sn in res_list
-            )
-            self.send_html(
-                f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-                f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-                f'<title>{target_url}</title>{theme_css(cfg)}</head>'
-                f'<body translate="no" style="margin:0; font-family:sans-serif;">'
-                f'{render_nav(cfg, target_url)}{search_hdr}'
-                f'<div class="page-box" style="padding:8px;">{items_html or "<p>Ничего не найдено.</p>"}</div></body></html>'
-            )
+            items_html = "".join(f'<div style="border-bottom:1px solid #888; padding:8px 0;"><a href="/?url={urllib.parse.quote(u, safe="")}&{cfg_qs(cfg)}" style="font-weight:bold; font-size:14px; text-decoration:none;">{ti}</a><div style="font-size:11px; color:#2e7d32; word-break:break-all;">{u}</div><div style="font-size:12px; margin-top:3px; opacity:0.85;">{sn}</div></div>' for ti, u, sn in res_list)
+            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{target_url}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, target_url)}{search_hdr}<div class="page-box" style="padding:8px;">{items_html or "<p>Ничего не найдено.</p>"}</div></body></html>')
             return
 
         if not target_url.startswith(('http://', 'https://')):
@@ -499,7 +295,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             req_headers['User-Agent'] = 'SymbianOperaEngine/1.0 (https://onrender.com; contact@example.com)'
 
         try:
-            with self.fetch_with_fallback(target_url, post_data, req_headers) as resp:
+            with smart_open(target_url, post_data, req_headers) as resp:
                 final_url = resp.geturl()
                 ctype = resp.headers.get('Content-Type', '')
                 if 'text/html' not in ctype and 'xhtml' not in ctype:
@@ -539,18 +335,9 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}">{hidden_inputs(cfg)}'
             content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
 
-            self.send_html(
-                f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
-                f'<meta name="viewport" content="width=device-width, initial-scale=1.0">{theme_css(cfg)}</head>'
-                f'<body translate="no" style="margin:0; font-family:sans-serif;">'
-                f'{render_nav(cfg, final_url)}<div class="page-box" style="line-height:1.4; padding:6px;">{content}</div></body></html>'
-            )
+            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, final_url)}<div class="page-box" style="line-height:1.4; padding:6px;">{content}</div></body></html>')
         except Exception as e:
-            self.send_html(
-                f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">{theme_css(cfg)}</head>'
-                f'<body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}'
-                f'<div style="padding:15px;"><h3 style="color:#cc0000;">{t["err_page"]}</h3><p>{e}</p></div></body></html>'
-            )
+            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">{theme_css(cfg)}</head><body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:15px;"><h3 style="color:#cc0000;">{t["err_page"]}</h3><p>{e}</p></div></body></html>')
 
 if __name__ == '__main__':
     ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('PORT', 8080))), OperaMiniEngine).serve_forever()
