@@ -252,27 +252,64 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         yt_direct = build_url("https", "youtube.com", "/watch", {"v": vid})
         self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:8px;"><iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe><h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3><div style="font-size:12px; opacity:0.8; margin-bottom:6px;">{t["author"]}: {ch_link} | {views}</div><div style="margin:8px 0;"><a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">{t["open_yt"]}</a></div><div style="font-size:12px; border-top:1px solid #888; padding-top:8px; margin-top:8px;">{desc}</div><div style="margin-top:14px; border-top:2px solid #cc0000; padding-top:8px;"><b style="font-size:13px; color:#cc0000;">💬 {t["comments_lbl"]}</b><div style="margin-top:6px;">{comments_html or t["no_comments"]}</div></div></div></body></html>')
 
-    def handle_home(self, cfg, t, kb_attr):
+    def     def handle_home(self, cfg, t, kb_attr):
         tiles = ""
         for idx, link in enumerate(SPEED_DIAL_URLS):
-            href = f"{link}?{cfg_qs(cfg)}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&{cfg_qs(cfg)}"
-            tiles += f'<td width="33%" align="center" style="padding:4px;"><a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{SPEED_DIAL_ICONS[idx]}{t["sd"][idx]}</a></td>'
+            if link.startswith('/'):
+                href = f"{link}?{cfg_qs(cfg)}"
+            else:
+                enc = urllib.parse.quote(link, safe='')
+                href = f"/?url={enc}&{cfg_qs(cfg)}"
+            icon = SPEED_DIAL_ICONS[idx]
+            name = t["sd"][idx]
+            tiles += f'<td width="33%" align="center" style="padding:4px;"><a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{icon}{name}</a></td>'
             if (idx + 1) % 3 == 0:
                 tiles += "</tr><tr>"
-        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head
-Opera Mini Web Engine (Cloud)🕒 {t["hist"]}{hidden_inputs(cfg)}{tiles}{hidden_inputs(cfg)}⚙ {t["settings"]}')
-def fetch_with_fallback(self, target_url, post_data, req_headers):
-try:
-return opener.open(urllib.request.Request(target_url, data=post_data, headers=req_headers), timeout=15)
-except urllib.error.HTTPError as e:
-# Если сайт (например, 4pda.to) вернул 403 Forbidden для облачного IP — открываем через кэш/зеркало веб-архива
-if e.code in (403, 451) and not post_data:
-arch_api = "https://archive.org" + urllib.parse.quote(target_url, safe='')
-raw = opener.open(urllib.request.Request(arch_api, headers={'User-Agent': 'SymbianOperaEngine/1.0'}), timeout=8).read().decode('utf-8', errors='ignore')
-snap = json.loads(raw).get("archived_snapshots", {}).get("closest", {})
-if snap.get("available") and snap.get("url"):
-arch_url = snap["url"].replace("http://", "https://")
-return opener.open(urllib.request.Request(arch_url, headers=req_headers), timeout=15)
+        top_bar = (
+            f'<div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;">'
+            f'<div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)'
+            f'<a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">&#128339; {t["hist"]}</a></div>'
+            f'<form action="/" method="get" style="margin:0;">'
+            f'<input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">'
+            f'{hidden_inputs(cfg)}<input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;"></form></div>'
+        )
+        bot_bar = (
+            f'<div style="padding:4px; margin-top:4px;">'
+            f'<form action="/" method="get" class="card" style="margin:0; border:2px solid #ccc; border-radius:6px; padding:6px;">'
+            f'<table width="100%" cellspacing="0" cellpadding="0"><tr>'
+            f'<td style="padding-right:6px;"><input type="text" name="url" {kb_attr} placeholder="{t["bottom_ph"]}" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #aaa; border-radius:4px; font-size:13px;"></td>'
+            f'<td width="70">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px 0; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:13px;"></td>'
+            f'</tr></table></form></div>'
+        )
+        fab_btn = (
+            f'<div style="position:fixed; right:10px; bottom:10px; z-index:99;">'
+            f'<a href="/settings?{cfg_qs(cfg)}" style="display:inline-block; background:#cc0000; color:#fff; text-decoration:none; font-weight:bold; font-size:14px; padding:9px 13px; border-radius:20px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.4);">&#9881; {t["settings"]}</a></div>'
+        )
+        page_html = (
+            f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+            f'<title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head>'
+            f'<body translate="no" style="margin:0; padding:0; font-family:sans-serif;">'
+            f'{top_bar}<div style="padding:6px; padding-bottom:55px;">'
+            f'<table width="100%" cellspacing="0" cellpadding="0"><tr>{tiles}</tr></table>'
+            f'{bot_bar}</div>{fab_btn}</body></html>'
+        )
+        self.send_html(page_html)
+
+    def fetch_with_fallback(self, target_url, post_data, req_headers):
+        try:
+            req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
+            return opener.open(req, timeout=15)
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 451) and not post_data:
+                arch_api = "https://archive.org" + "/wayback/available?url=" + urllib.parse.quote(target_url, safe='')
+                raw = opener.open(urllib.request.Request(arch_api, headers={'User-Agent': 'SymbianOperaEngine/1.0'}), timeout=8).read().decode('utf-8', errors='ignore')
+                snap = json.loads(raw).get("archived_snapshots", {}).get("closest", {})
+                if snap.get("available") and snap.get("url"):
+                    arch_url = snap["url"].replace("http://", "https://")
+                    return opener.open(urllib.request.Request(arch_url, headers=req_headers), timeout=15)
+            raise
+
 raise
 def process_page(self, target_url, cfg, post_data=None, ref_url=""):
 t = LANGS[cfg['lang']]
