@@ -398,18 +398,40 @@ def fetch_yt_comments(page_html):
     except Exception:
         pass
     return comments
+class FakeResp:
+    def __init__(self, url, html_text):
+        self._url = url
+        self._data = html_text.encode('utf-8')
+        self.headers = {'Content-Type': 'text/html; charset=utf-8'}
+    def geturl(self):
+        return self._url
+    def read(self):
+        return self._data
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        pass
+
 def smart_open(target_url, post_data, req_headers):
     try:
         req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
         return opener.open(req, timeout=10)
     except Exception:
         if not post_data:
-            p = urllib.parse.urlparse(target_url)
-            tr_host = p.netloc.replace("-", "--").replace(".", "-") + ".translate." + "goog"
-            sep = "&" if p.query else ""
-            tr_q = p.query + sep + "_x_tr_sl=auto&_x_tr_tl=ru&_x_tr_hl=ru"
-            tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", tr_q, ""))
-            tr_headers = dict(req_headers)
-            tr_headers['User-Agent'] = HEADERS['User-Agent']
-            return opener.open(urllib.request.Request(tr_url, headers=tr_headers), timeout=12)
+            # 1. Пробуем открыть через читающий облачный шлюз Jina Reader (обходит 403 на 4pda.to)
+            try:
+                clean_u = target_url.replace("https://", "").replace("http://", "")
+                jina_url = "https://r." + "jina.ai/http://" + clean_u
+                j_headers = {'User-Agent': HEADERS['User-Agent'], 'Accept': 'text/plain'}
+                raw_md = opener.open(urllib.request.Request(jina_url, headers=j_headers), timeout=14).read().decode('utf-8', errors='ignore')
+                if raw_md and "403 Forbidden" not in raw_md[:200]:
+                    # Превращаем ссылки [Текст](URL) и заголовки в чистый HTML для Opera Mini
+                    html_body = re.sub(r'!\[([^\]]*)\]\((https?://[^\)]+)\)', r'<br><img src="\2" style="max-width:100%;"><br>', raw_md)
+                    html_body = re.sub(r'\[([^\]]+)\]\((https?://[^\)]+)\)', r'<a href="\2" style="font-weight:bold;">\1</a>', html_body)
+                    html_body = re.sub(r'^#{1,3}\s+(.+)$', r'<h3 style="color:#cc0000; margin:10px 0 4px 0;">\1</h3>', html_body, flags=re.MULTILINE)
+                    html_body = html_body.replace("\n\n", "<br><br>").replace("\n", "<br>")
+                    return FakeResp(target_url, f"<html><head><title>{target_url}</title></head><body>{html_body}</body></html>")
+            except Exception:
+                pass
         raise
+
