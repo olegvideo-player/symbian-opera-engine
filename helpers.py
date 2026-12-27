@@ -18,8 +18,12 @@ opener = urllib.request.build_opener(
 
 HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8'
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Upgrade-Insecure-Requests': '1',
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'none'
 }
 
 SYMBIAN_UA = 'Mozilla/5.0 (SymbianOS/9.4; U; Series60/5.0 Nokia5800d-1/60.0.003; Profile/MIDP-2.1 Configuration/CLDC-1.1 ) AppleWebKit/525 (KHTML, like Gecko) Version/3.0 BrowserNG/7.2.5.2'
@@ -116,9 +120,9 @@ def get_cfg(params):
     lang = params.get('lang', ['ru'])[0]
     if lang not in LANGS:
         lang = 'ru'
-    se = params.get('se', ['ddg'])[0]
+    se = params.get('se', ['yandex'])[0]
     if se not in ('ddg', 'google', 'yandex', 'wiki'):
-        se = 'ddg'
+        se = 'yandex'
     return {
         'lang': lang, 'se': se,
         'theme': params.get('theme', ['auto'])[0],
@@ -243,32 +247,50 @@ def fetch_search_results(query, engine, cfg):
             pass
         return used_name, results
 
-    # Настоящий поиск по всему интернету через Bing HTML (не блокирует IP Render)
+    # 1. Живой поиск по рунету и миру через Поиск Mail.ru (находит VK, Ответы Mail.ru, Дзен, Лента.ру, Рамблер, 4PDA, GitHub)
     try:
-        q_str = f"{query} site:.ru" if engine == 'yandex' else query
-        b_host = "www." + "bing.com"
-        b_url = build_url("https", b_host, "/search", {"q": q_str, "setlang": cfg['lang']})
-        req = urllib.request.Request(b_url, headers=HEADERS)
+        m_host = "go." + "mail.ru"
+        m_url = build_url("https", m_host, "/search", {"q": query, "fm": "1"})
+        req = urllib.request.Request(m_url, headers=HEADERS)
         html = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
-        blocks = html.split('<li class="b_algo"')[1:]
+        blocks = re.findall(r'<li[^>]+class="[^"]*result__li[^"]*"[^>]*>(.*?)</li>', html, flags=re.DOTALL | re.IGNORECASE)
         for blk in blocks:
-            m_a = re.search(r'<h2[^>]*>.*?<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', blk, flags=re.DOTALL | re.IGNORECASE)
+            m_a = re.search(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', blk, flags=re.DOTALL | re.IGNORECASE)
             if not m_a:
                 continue
             href = m_a.group(1)
-            if not href.startswith("http"):
+            if "go.mail.ru" in href:
                 continue
             title = re.sub(r'<[^>]+>', '', m_a.group(2)).strip()
-            m_p = re.search(r'<p[^>]*>(.*?)</p>', blk, flags=re.DOTALL | re.IGNORECASE)
-            snip = re.sub(r'<[^>]+>', '', m_p.group(1)).strip() if m_p else ""
-            if title:
+            m_s = re.search(r'<div[^>]+class="[^"]*result__snp[^"]*"[^>]*>(.*?)</div>', blk, flags=re.DOTALL | re.IGNORECASE)
+            snip = re.sub(r'<[^>]+>', '', m_s.group(1)).strip() if m_s else ""
+            if title and len(title) > 2:
                 results.append((title, href, snip))
             if len(results) >= 15:
                 break
     except Exception:
         pass
 
-    # Резерв через Wikipedia Search API
+    # 2. Вторая линия поиска: Google Lite (gbv=1)
+    if len(results) < 4:
+        try:
+            g_host = "www." + "google.com"
+            g_url = build_url("https", g_host, "/search", {"q": query, "gbv": "1", "hl": cfg['lang']})
+            req = urllib.request.Request(g_url, headers={'User-Agent': SYMBIAN_UA})
+            html = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
+            for m_u, m_t in re.findall(r'<a[^>]+href="/url\?q=(https?://[^&"]+)[^"]*"[^>]*>(.*?)</a>', html, flags=re.DOTALL | re.IGNORECASE):
+                real_u = urllib.parse.unquote(m_u)
+                if "google.com" in real_u or "accounts.google" in real_u:
+                    continue
+                clean_t = re.sub(r'<[^>]+>', '', m_t).strip()
+                if clean_t and len(clean_t) > 2:
+                    results.append((clean_t, real_u, ""))
+                if len(results) >= 15:
+                    break
+        except Exception:
+            pass
+
+    # 3. Резерв через Wikipedia Search API
     if not results:
         try:
             wiki_host = cfg['lang'] + "." + "wikipedia.org"
@@ -290,13 +312,11 @@ def fetch_search_results(query, engine, cfg):
 
 def fetch_image_results(query, cfg):
     images = []
-    # Живой поиск картинок по всему интернету через Bing Images Async
     try:
         b_host = "www." + "bing.com"
         b_url = build_url("https", b_host, "/images/async", {"q": query, "first": "1", "count": "20", "adlt": "off"})
         req = urllib.request.Request(b_url, headers=HEADERS)
         html = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
-        # Извлекаем метаданные m="{...}" каждой картинки
         for m_raw in re.findall(r'm="(\{[^"]+\})"', html):
             try:
                 unesc = m_raw.replace('&quot;', '"').replace('&amp;', '&')
@@ -314,7 +334,6 @@ def fetch_image_results(query, cfg):
     except Exception:
         pass
 
-    # Резерв через Wikimedia Commons API
     if not images:
         try:
             cm_host = "commons." + "wikimedia.org"
