@@ -308,7 +308,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                 if snap.get("available") and snap.get("url"):
                     arch_url = snap["url"].replace("http://", "https://")
                     return opener.open(urllib.request.Request(arch_url, headers=req_headers), timeout=15)
-            raise
+            
 
 raise
 def process_page(self, target_url, cfg, post_data=None, ref_url=""):
