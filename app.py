@@ -1,6 +1,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 import urllib.parse
+import urllib.error
 import re
 import os
 import json
@@ -140,13 +141,13 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{q}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, q)}{render_search_header(cfg["se"], q, cfg, "img")}{viewer_html}<div class="page-box" style="padding:6px;">{grid_html or "<p>Картинки не найдены.</p>"}</div></body></html>')
 
     def handle_search_home(self, cfg, t, kb_attr):
-        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["find"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:12px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;"><h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">🔍 {t["find"]}</h3><form action="/" method="get"><input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:94%; padding:7px; margin-bottom:8px; font-size:14px;"><div style="margin-bottom:10px; font-size:13px;">{t["search_lbl"]}:<select name="se" style="padding:5px; width:100%; margin-top:4px;"><option value="ddg" {"selected" if cfg["se"]=="ddg" else ""}>DuckDuckGo Lite</option><option value="google" {"selected" if cfg["se"]=="google" else ""}>Google Lite</option><option value="yandex" {"selected" if cfg["se"]=="yandex" else ""}>Яндекс (Рунет)</option><option value="wiki" {"selected" if cfg["se"]=="wiki" else ""}>Википедия RU</option></select></div>{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;"></form></div></div></body></html>')
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["find"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:12px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;"><h3 style="margin:0 0 10px 0; color:#cc0000; font-size:15px;">🔍 {t["find"]}</h3><form action="/" method="get"><input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:94%; padding:7px; margin-bottom:8px; font-size:14px;"><div style="margin-bottom:10px; font-size:13px;">{t["search_lbl"]}:<select name="se" style="padding:5px; width:100%; margin-top:4px;"><option value="yandex" {"selected" if cfg["se"]=="yandex" else ""}>Яндекс (Рунет)</option><option value="google" {"selected" if cfg["se"]=="google" else ""}>Google Lite</option><option value="ddg" {"selected" if cfg["se"]=="ddg" else ""}>DuckDuckGo Lite</option><option value="wiki" {"selected" if cfg["se"]=="wiki" else ""}>Википедия RU</option></select></div>{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:14px;"></form></div></div></body></html>')
 
     def handle_settings(self, params, cfg, t):
         back_url = params.get('back', [''])[0].strip()
         def sel(k, val):
             return 'selected' if cfg[k] == val else ''
-        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["set_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, back_url)}<div style="padding:10px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;"><h3 style="margin:0 0 12px 0; color:#cc0000; font-size:16px;">⚙ {t["set_title"]}</h3><form action="/" method="get"><input type="hidden" name="url" value="{back_url}"><div style="margin-bottom:10px;"><b>{t["search_lbl"]}:</b><select name="se" style="width:100%; padding:7px;"><option value="ddg" {sel("se","ddg")}>DuckDuckGo Lite</option><option value="google" {sel("se","google")}>Google Lite</option><option value="yandex" {sel("se","yandex")}>Яндекс</option><option value="wiki" {sel("se","wiki")}>Википедия</option></select></div><div style="margin-bottom:10px;"><b>{t["lang_lbl"]}:</b><select name="lang" style="width:100%; padding:7px;"><option value="ru" {sel("lang","ru")}>Русский</option><option value="en" {sel("lang","en")}>English</option><option value="es" {sel("lang","es")}>Español</option></select></div><div style="margin-bottom:10px;"><b>{t["theme_lbl"]}:</b><select name="theme" style="width:100%; padding:7px;"><option value="auto" {sel("theme","auto")}>{t["theme_auto"]}</option><option value="light" {sel("theme","light")}>{t["theme_light"]}</option><option value="dark" {sel("theme","dark")}>{t["theme_dark"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["sound_lbl"]}:</b><select name="mute" style="width:100%; padding:7px;"><option value="0" {sel("mute","0")}>{t["sound_on"]}</option><option value="1" {sel("mute","1")}>{t["sound_off"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["img_lbl"]}:</b><select name="noimg" style="width:100%; padding:7px;"><option value="0" {sel("noimg","0")}>{t["img_yes"]}</option><option value="1" {sel("noimg","1")}>{t["img_no"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["kb_lbl"]}:</b><select name="kb" style="width:100%; padding:7px;"><option value="1" {sel("kb","1")}>{t["kb_yes"]}</option><option value="0" {sel("kb","0")}>{t["kb_no"]}</option></select></div><div style="margin-bottom:14px;"><b>{t["font_lbl"]}:</b><select name="font" style="width:100%; padding:7px;"><option value="norm" {sel("font","norm")}>{t["font_norm"]}</option><option value="big" {sel("font","big")}>{t["font_big"]}</option></select></div><input type="submit" value="{t["save"]}" style="width:100%; padding:10px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold;"></form></div></div></body></html>')
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{t["set_title"]}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, back_url)}<div style="padding:10px;"><div class="card" style="border:2px solid #ccc; border-radius:6px; padding:12px;"><h3 style="margin:0 0 12px 0; color:#cc0000; font-size:16px;">⚙ {t["set_title"]}</h3><form action="/" method="get"><input type="hidden" name="url" value="{back_url}"><div style="margin-bottom:10px;"><b>{t["search_lbl"]}:</b><select name="se" style="width:100%; padding:7px;"><option value="yandex" {sel("se","yandex")}>Яндекс (Yandex)</option><option value="google" {sel("se","google")}>Google Lite</option><option value="ddg" {sel("se","ddg")}>DuckDuckGo Lite</option><option value="wiki" {sel("se","wiki")}>Википедия (Wikipedia)</option></select></div><div style="margin-bottom:10px;"><b>{t["lang_lbl"]}:</b><select name="lang" style="width:100%; padding:7px;"><option value="ru" {sel("lang","ru")}>Русский</option><option value="en" {sel("lang","en")}>English</option><option value="es" {sel("lang","es")}>Español</option></select></div><div style="margin-bottom:10px;"><b>{t["theme_lbl"]}:</b><select name="theme" style="width:100%; padding:7px;"><option value="auto" {sel("theme","auto")}>{t["theme_auto"]}</option><option value="light" {sel("theme","light")}>{t["theme_light"]}</option><option value="dark" {sel("theme","dark")}>{t["theme_dark"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["sound_lbl"]}:</b><select name="mute" style="width:100%; padding:7px;"><option value="0" {sel("mute","0")}>{t["sound_on"]}</option><option value="1" {sel("mute","1")}>{t["sound_off"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["img_lbl"]}:</b><select name="noimg" style="width:100%; padding:7px;"><option value="0" {sel("noimg","0")}>{t["img_yes"]}</option><option value="1" {sel("noimg","1")}>{t["img_no"]}</option></select></div><div style="margin-bottom:10px;"><b>{t["kb_lbl"]}:</b><select name="kb" style="width:100%; padding:7px;"><option value="1" {sel("kb","1")}>{t["kb_yes"]}</option><option value="0" {sel("kb","0")}>{t["kb_no"]}</option></select></div><div style="margin-bottom:14px;"><b>{t["font_lbl"]}:</b><select name="font" style="width:100%; padding:7px;"><option value="norm" {sel("font","norm")}>{t["font_norm"]}</option><option value="big" {sel("font","big")}>{t["font_big"]}</option></select></div><input type="submit" value="{t["save"]}" style="width:100%; padding:10px; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold;"></form></div></div></body></html>')
 
     def handle_yt(self, params, cfg, t, kb_attr):
         q = params.get('q', [''])[0].strip()
@@ -258,80 +259,91 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             tiles += f'<td width="33%" align="center" style="padding:4px;"><a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{SPEED_DIAL_ICONS[idx]}{t["sd"][idx]}</a></td>'
             if (idx + 1) % 3 == 0:
                 tiles += "</tr><tr>"
-        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; padding:0; font-family:sans-serif;"><div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;"><div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)<a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">🕒 {t["hist"]}</a></div><form action="/" method="get" style="margin:0;"><input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">{hidden_inputs(cfg)}<input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;"></form></div><div style="padding:6px; padding-bottom:55px;"><table width="100%" cellspacing="0" cellpadding="0"><tr>{tiles}</tr></table><div style="padding:4px; margin-top:4px;"><form action="/" method="get" class="card" style="margin:0; border:2px solid #ccc; border-radius:6px; padding:6px;"><table width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding-right:6px;"><input type="text" name="url" {kb_attr} placeholder="{t["bottom_ph"]}" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #aaa; border-radius:4px; font-size:13px;"></td><td width="70">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px 0; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:13px;"></td></tr></table></form></div></div><div style="position:fixed; right:10px; bottom:10px; z-index:99;"><a href="/settings?{cfg_qs(cfg)}" style="display:inline-block; background:#cc0000; color:#fff; text-decoration:none; font-weight:bold; font-size:14px; padding:9px 13px; border-radius:20px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.4);">⚙ {t["settings"]}</a></div></body></html>')
+        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head
+Opera Mini Web Engine (Cloud)🕒 {t["hist"]}{hidden_inputs(cfg)}{tiles}{hidden_inputs(cfg)}⚙ {t["settings"]}')
+def fetch_with_fallback(self, target_url, post_data, req_headers):
+try:
+return opener.open(urllib.request.Request(target_url, data=post_data, headers=req_headers), timeout=15)
+except urllib.error.HTTPError as e:
+# Если сайт (например, 4pda.to) вернул 403 Forbidden для облачного IP — открываем через кэш/зеркало веб-архива
+if e.code in (403, 451) and not post_data:
+arch_api = "https://archive.org" + urllib.parse.quote(target_url, safe='')
+raw = opener.open(urllib.request.Request(arch_api, headers={'User-Agent': 'SymbianOperaEngine/1.0'}), timeout=8).read().decode('utf-8', errors='ignore')
+snap = json.loads(raw).get("archived_snapshots", {}).get("closest", {})
+if snap.get("available") and snap.get("url"):
+arch_url = snap["url"].replace("http://", "https://")
+return opener.open(urllib.request.Request(arch_url, headers=req_headers), timeout=15)
+raise
+def process_page(self, target_url, cfg, post_data=None, ref_url=""):
+t = LANGS[cfg['lang']]
+if 'youtube.com' in target_url or 'youtu.be/' in target_url:
+m = re.search(r'(?:v=|youtu.be/)([a-zA-Z0-9_-]{11})', target_url)
+if m:
+self.send_html(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}&{cfg_qs(cfg)}'>")
+return
+if not is_domain(target_url):
+    add_history(target_url, f"/?url={urllib.parse.quote(target_url)}&{cfg_qs(cfg)}", "search")
+    engine_name, res_list = fetch_search_results(target_url, cfg['se'], cfg)
+    search_hdr = render_search_header(cfg['se'], target_url, cfg, "web")
+    items_html = "".join(f'<div style="border-bottom:1px solid #888; padding:8px 0;"><a href="/?url={urllib.parse.quote(u, safe="")}&{cfg_qs(cfg)}" style="font-weight:bold; font-size:14px; text-decoration:none;">{ti}</a><div style="font-size:11px; color:#2e7d32; word-break:break-all;">{u}</div><div style="font-size:12px; margin-top:3px; opacity:0.85;">{sn}</div></div>' for ti, u, sn in res_list)
+    self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{target_url}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, target_url)}{search_hdr}<div class="page-box" style="padding:8px;">{items_html or "<p>Ничего не найдено.</p>"}</div></body></html>')
+    return
 
-    def process_page(self, target_url, cfg, post_data=None, ref_url=""):
-        t = LANGS[cfg['lang']]
-        if 'youtube.com' in target_url or 'youtu.be/' in target_url:
-            m = re.search(r'(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})', target_url)
-            if m:
-                self.send_html(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}&{cfg_qs(cfg)}'>")
-                return
+if not target_url.startswith(('http://', 'https://')):
+    target_url = 'https://' + target_url
 
-        if not is_domain(target_url):
-            add_history(target_url, f"/?url={urllib.parse.quote(target_url)}&{cfg_qs(cfg)}", "search")
-            engine_name, res_list = fetch_search_results(target_url, cfg['se'], cfg)
-            search_hdr = render_search_header(cfg['se'], target_url, cfg, "web")
-            items_html = "".join(f'<div style="border-bottom:1px solid #888; padding:8px 0;"><a href="/?url={urllib.parse.quote(u, safe="")}&{cfg_qs(cfg)}" style="font-weight:bold; font-size:14px; text-decoration:none;">{ti}</a><div style="font-size:11px; color:#2e7d32; word-break:break-all;">{u}</div><div style="font-size:12px; margin-top:3px; opacity:0.85;">{sn}</div></div>' for ti, u, sn in res_list)
-            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{target_url}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, target_url)}{search_hdr}<div class="page-box" style="padding:8px;">{items_html or "<p>Ничего не найдено.</p>"}</div></body></html>')
+req_headers = dict(HEADERS)
+req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
+if ref_url:
+    req_headers['Referer'] = ref_url
+if "google." in target_url:
+    req_headers['User-Agent'] = SYMBIAN_UA
+if "wikipedia.org" in target_url or "wikimedia.org" in target_url:
+    req_headers['User-Agent'] = 'SymbianOperaEngine/1.0 (https://onrender.com; contact@example.com)'
+
+try:
+    with self.fetch_with_fallback(target_url, post_data, req_headers) as resp:
+        final_url = resp.geturl()
+        ctype = resp.headers.get('Content-Type', '')
+        if 'text/html' not in ctype and 'xhtml' not in ctype:
+            self.send_response(200)
+            self.send_header('Content-Type', ctype or 'application/octet-stream')
+            self.end_headers()
+            self.wfile.write(resp.read())
             return
+        raw_bytes = resp.read()
+        m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
+        content = raw_bytes.decode(m_cs.group(1) if m_cs else 'utf-8', errors='ignore')
 
-        if not target_url.startswith(('http://', 'https://')):
-            target_url = 'https://' + target_url
+    m_pt = re.search(r'<title[^>]*>(.*?)</title>', content, flags=re.DOTALL | re.IGNORECASE)
+    add_history(re.sub(r'<[^>]+>', '', m_pt.group(1)).strip() if m_pt else final_url, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
 
-        req_headers = dict(HEADERS)
-        req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
-        if ref_url:
-            req_headers['Referer'] = ref_url
-        if "google." in target_url:
-            req_headers['User-Agent'] = SYMBIAN_UA
-        if "wikipedia.org" in target_url or "wikimedia.org" in target_url:
-            req_headers['User-Agent'] = 'SymbianOperaEngine/1.0 (https://onrender.com; contact@example.com)'
+    for tag in ('script', 'style', 'svg', 'iframe'):
+        content = re.sub(rf'<{tag}.*?>.*?</{tag}>', '', content, flags=re.DOTALL | re.IGNORECASE)
+    content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
+    if cfg['mute'] == '1':
+        content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
+    if cfg['noimg'] == '1':
+        content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
+    else:
+        enc_ref = urllib.parse.quote(final_url, safe='')
+        content = re.sub(r'src=["\']([^"\']+)["\']', lambda m: f'src="{m.group(1)}" style="max-width:100%;height:auto;"' if m.group(1).startswith('data:') else f'src="/img?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&ref={enc_ref}" style="max-width:100%;height:auto;"', content, flags=re.IGNORECASE)
 
-        try:
-            with opener.open(urllib.request.Request(target_url, data=post_data, headers=req_headers), timeout=15) as resp:
-                final_url = resp.geturl()
-                ctype = resp.headers.get('Content-Type', '')
-                if 'text/html' not in ctype and 'xhtml' not in ctype:
-                    self.send_response(200)
-                    self.send_header('Content-Type', ctype or 'application/octet-stream')
-                    self.end_headers()
-                    self.wfile.write(resp.read())
-                    return
-                raw_bytes = resp.read()
-                m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
-                content = raw_bytes.decode(m_cs.group(1) if m_cs else 'utf-8', errors='ignore')
+    enc_crf = urllib.parse.quote(final_url, safe='')
+    content = re.sub(r'href=["\']([^"\']+)["\']', lambda m: f'href="{m.group(1)}"' if m.group(1).startswith(('javascript:', 'mailto:', 'tel:', '#')) else f'href="/?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&{cfg_qs(cfg)}&ref={enc_crf}"', content, flags=re.IGNORECASE)
 
-            m_pt = re.search(r'<title[^>]*>(.*?)</title>', content, flags=re.DOTALL | re.IGNORECASE)
-            add_history(re.sub(r'<[^>]+>', '', m_pt.group(1)).strip() if m_pt else final_url, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
+    def fix_form(m):
+        attrs = m.group(1)
+        act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+        meth_m = re.search(r'method=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+        full_act = urllib.parse.urljoin(final_url, act_m.group(1) if act_m else '')
+        if (meth_m.group(1) if meth_m else 'get').lower() == 'post':
+            return f'<form action="/?url={urllib.parse.quote(full_act, safe="")}&{cfg_qs(cfg)}&ref={enc_crf}" method="post">'
+        return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}">{hidden_inputs(cfg)}'
+    content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
 
-            for tag in ('script', 'style', 'svg', 'iframe'):
-                content = re.sub(rf'<{tag}.*?>.*?</{tag}>', '', content, flags=re.DOTALL | re.IGNORECASE)
-            content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
-            if cfg['mute'] == '1':
-                content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
-            if cfg['noimg'] == '1':
-                content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
-            else:
-                enc_ref = urllib.parse.quote(final_url, safe='')
-                content = re.sub(r'src=["\']([^"\']+)["\']', lambda m: f'src="{m.group(1)}" style="max-width:100%;height:auto;"' if m.group(1).startswith('data:') else f'src="/img?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&ref={enc_ref}" style="max-width:100%;height:auto;"', content, flags=re.IGNORECASE)
-
-            enc_crf = urllib.parse.quote(final_url, safe='')
-            content = re.sub(r'href=["\']([^"\']+)["\']', lambda m: f'href="{m.group(1)}"' if m.group(1).startswith(('javascript:', 'mailto:', 'tel:', '#')) else f'href="/?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&{cfg_qs(cfg)}&ref={enc_crf}"', content, flags=re.IGNORECASE)
-
-            def fix_form(m):
-                attrs = m.group(1)
-                act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
-                meth_m = re.search(r'method=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
-                full_act = urllib.parse.urljoin(final_url, act_m.group(1) if act_m else '')
-                if (meth_m.group(1) if meth_m else 'get').lower() == 'post':
-                    return f'<form action="/?url={urllib.parse.quote(full_act, safe="")}&{cfg_qs(cfg)}&ref={enc_crf}" method="post">'
-                return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}">{hidden_inputs(cfg)}'
-            content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
-
-            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, final_url)}<div class="page-box" style="line-height:1.4; padding:6px;">{content}</div></body></html>')
-        except Exception as e:
-            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">{theme_css(cfg)}</head><body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:15px;"><h3 style="color:#cc0000;">{t["err_page"]}</h3><p>{e}</p></div></body></html>')
-
-if __name__ == '__main__':
-    ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('PORT', 8080))), OperaMiniEngine).serve_forever()
+    self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, final_url)}<div class="page-box" style="line-height:1.4; padding:6px;">{content}</div></body></html>')
+except Exception as e:
+    self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">{theme_css(cfg)}</head><body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:15px;"><h3 style="color:#cc0000;">{t["err_page"]}</h3><p>{e}</p></div></body></html>')
+if name == 'main':
+ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('PORT', 8080))), OperaMiniEngine).serve_forever()
