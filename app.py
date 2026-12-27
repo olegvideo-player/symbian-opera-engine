@@ -438,21 +438,21 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             f'{top_bar}<div style="padding:6px; padding-bottom:55px;">'
             f'<table width="100%" cellspacing="0" cellpadding="0"><tr>{tiles}</tr></table>'
             f'{bot_bar}</div>{fab_btn}</body></html>'
-        )
-        self.send_html(page_html)
-
-    def fetch_with_fallback(self, target_url, post_data, req_headers):
+            def fetch_with_fallback(self, target_url, post_data, req_headers):
         try:
             req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
             return opener.open(req, timeout=10)
         except Exception:
             if not post_data:
                 p = urllib.parse.urlparse(target_url)
-                # Пробуем открыть через мобильный шлюз Google Proxy (обходит 403 и гео-блокировки 4PDA/Дзен)
                 tr_host = p.netloc.replace("-", "--").replace(".", "-") + ".translate." + "goog"
-                tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", p.query, ""))
-                return opener.open(urllib.request.Request(tr_url, headers=req_headers), timeout=12)
+                q_params = urllib.parse.parse_qsl(p.query) + [("_x_tr_sl", "auto"), ("_x_tr_tl", "ru"), ("_x_tr_hl", "ru")]
+                tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", urllib.parse.urlencode(q_params), ""))
+                tr_headers = dict(req_headers)
+                tr_headers['User-Agent'] = HEADERS['User-Agent']
+                return opener.open(urllib.request.Request(tr_url, headers=tr_headers), timeout=12)
             raise
+
 
 
     def process_page(self, target_url, cfg, post_data=None, ref_url=""):
