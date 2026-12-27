@@ -444,17 +444,16 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
     def fetch_with_fallback(self, target_url, post_data, req_headers):
         try:
             req = urllib.request.Request(target_url, data=post_data, headers=req_headers)
-            return opener.open(req, timeout=15)
-        except urllib.error.HTTPError as e:
-            if e.code in (403, 451) and not post_data:
-                arch_host = "archive." + "org"
-                arch_api = f"https://{arch_host}/wayback/available?url=" + urllib.parse.quote(target_url, safe='')
-                raw = opener.open(urllib.request.Request(arch_api, headers={'User-Agent': 'SymbianOperaEngine/1.0'}), timeout=8).read().decode('utf-8', errors='ignore')
-                snap = json.loads(raw).get("archived_snapshots", {}).get("closest", {})
-                if snap.get("available") and snap.get("url"):
-                    arch_url = snap["url"].replace("http://", "https://")
-                    return opener.open(urllib.request.Request(arch_url, headers=req_headers), timeout=15)
+            return opener.open(req, timeout=10)
+        except Exception:
+            if not post_data:
+                p = urllib.parse.urlparse(target_url)
+                # Пробуем открыть через мобильный шлюз Google Proxy (обходит 403 и гео-блокировки 4PDA/Дзен)
+                tr_host = p.netloc.replace("-", "--").replace(".", "-") + ".translate." + "goog"
+                tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", p.query, ""))
+                return opener.open(urllib.request.Request(tr_url, headers=req_headers), timeout=12)
             raise
+
 
     def process_page(self, target_url, cfg, post_data=None, ref_url=""):
         t = LANGS[cfg['lang']]
