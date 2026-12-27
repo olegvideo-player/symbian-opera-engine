@@ -9,7 +9,7 @@ from helpers import (
     LANGS, SPEED_DIAL_URLS, SPEED_DIAL_ICONS, get_cfg, cfg_qs,
     build_url, is_domain, yt_thumb, theme_css, hidden_inputs,
     render_nav, render_search_header, fetch_search_results,
-    fetch_image_results, fetch_yt_comments, smart_open
+    fetch_image_results, fetch_yt_comments, resolve_yt_channel_id, smart_open
 )
 
 class OperaMiniEngine(BaseHTTPRequestHandler):
@@ -151,12 +151,49 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
 
     def handle_yt(self, params, cfg, t, kb_attr):
         q = params.get('q', [''])[0].strip()
+        if q:
+            m_v = re.search(r'(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})', q)
+            if m_v:
+                self.send_html(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m_v.group(1)}&{cfg_qs(cfg)}'>")
+                return
+            if 'youtube.com' in q or 'youtu.be/' in q or q.startswith('@'):
+                cid = resolve_yt_channel_id(q)
+                if cid:
+                    self.send_html(f"<meta http-equiv='refresh' content='0;url=/yt_channel?id={cid}&{cfg_qs(cfg)}'>")
+                    return
+
         results_html = ""
         if q:
             add_history(f"YouTube: {q}", f"/yt?q={urllib.parse.quote_plus(q)}&{cfg_qs(cfg)}", "yt")
             try:
                 search_url = build_url("https", "www." + "youtube.com", "/results", {"search_query": q})
                 raw_html = opener.open(urllib.request.Request(search_url, headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+
+                seen_ch = set()
+                for c_blk in raw_html.split('"channelRenderer":')[1:]:
+                    m_cid = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]{20,})"', c_blk)
+                    m_ct = re.search(r'"title":\{"simpleText":"([^"]+)"\}', c_blk)
+                    m_ava = re.search(r'"thumbnails":\[\{"url":"([^"]+)"', c_blk)
+                    m_sub = re.search(r'"videoCountText":\{"simpleText":"([^"]+)"\}', c_blk) or re.search(r'"subscriberCountText":\{"simpleText":"([^"]+)"\}', c_blk)
+                    if not m_cid or not m_ct or m_cid.group(1) in seen_ch:
+                        continue
+                    cid = m_cid.group(1)
+                    seen_ch.add(cid)
+                    try:
+                        cname = json.loads('"' + m_ct.group(1).replace('"', '\\"') + '"')
+                    except Exception:
+                        cname = m_ct.group(1)
+                    ava_tag = ""
+                    if m_ava:
+                        au = m_ava.group(1)
+                        if au.startswith("//"):
+                            au = "https:" + au
+                        ava_tag = f'<img src="/img?url={urllib.parse.quote(au, safe="")}" width="44" height="44" align="left" style="margin-right:8px; border-radius:50%; border:1px solid #888;">'
+                    sub_s = m_sub.group(1) if m_sub else ""
+                    results_html += f'<div class="sub-bar" style="border-bottom:1px solid #888; padding:8px; overflow:hidden;"><a href="/yt_channel?id={cid}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;">{ava_tag}<div style="font-weight:bold; font-size:13px; color:#3366cc;">{t["channel"]}: {cname}</div><div style="font-size:11px; opacity:0.8;">{sub_s}</div></a></div>'
+                    if len(seen_ch) >= 3:
+                        break
+
                 seen = set()
                 for blk in raw_html.split('"videoRenderer":')[1:]:
                     m_vid = re.search(r'\{"videoId":"([a-zA-Z0-9_-]{11})"', blk)
@@ -176,7 +213,7 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
                             ch_name = json.loads('"' + m_ch.group(1).replace('"', '\\"') + '"')
                         except Exception:
                             ch_name = m_ch.group(1)
-                        ch_html = f'<div style="font-size:11px; margin-top:4px;">{t["channel"]}: <a href="/yt_channel?id={m_ch.group(2)}&{cfg_qs(cfg)}" style="font-weight:bold;">{ch_name}</a></div>'
+                        ch_html = f'<div style="font-size:11px; margin-top:4px;">{t["channel"]}: <a href="/yt_channel?id={m_ch.group(2)}&{cfg_qs(cfg)}" style="font-weight:bold; color:#3366cc;">{ch_name}</a></div>'
                     results_html += f'<div style="border-bottom:1px solid #888; padding:8px 0; overflow:hidden;"><a href="/yt_watch?v={vid}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;"><img src="{yt_thumb(vid)}" width="120" align="left" style="margin-right:8px; border:1px solid #888;"><div style="font-weight:bold; font-size:13px; color:#cc0000;">{title}</div></a>{ch_html}</div>'
                     if len(seen) >= 12:
                         break
@@ -191,6 +228,8 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
         if not cid:
             self.send_html("No ID")
             return
+        if not cid.startswith('UC'):
+            cid = resolve_yt_channel_id(cid) or cid
         author_name, subs_text, desc_text, avatar_proxy = cid, "", "", ""
         yt_host = "www." + "youtube.com"
         try:
@@ -204,146 +243,168 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             m_d = re.search(r'<meta property="og:description" content="([^"]*)"', ch_html)
             if m_d:
                 desc_text = m_d.group(1)
-            m_s = re.search(r'"subscriberCountText":\{"simpleText":"([^"]+)"\}', ch_html)
-            if m_s:
-                subs_text = m_s.group(1)
-        except Exception:
-            pass
-        add_history(f"Канал: {author_name}", f"/yt_channel?id={cid}&{cfg_qs(cfg)}", "yt")
-        try:
-            xml_data = opener.open(build_url("https", yt_host, "/feeds/videos.xml", {"channel_id": cid}), timeout=10).read().decode('utf-8', errors='ignore')
-            entries = re.findall(r'<entry>.*?<yt:videoId>([^<]+)</yt:videoId>.*?<title>([^<]+)</title>', xml_data, flags=re.DOTALL)
-            vids_html = "".join(f'<div style="border-bottom:1px solid #888; padding:8px 0; overflow:hidden;"><a href="/yt_watch?v={v}&{cfg_qs(cfg)}" style="text-decoration:none; color:inherit;"><img src="{yt_thumb(v)}" width="120" align="left" style="margin-right:8px; border:1px solid #888;"><div style="font-weight:bold; font-size:13px; color:#cc0000;">{ti}</div></a></div>' for v, ti in entries)
-            ava_img = f'<img src="{avatar_proxy}" width="54" height="54" align="left" style="margin-right:10px; border-radius:50%; border:2px solid #fff;">' if avatar_proxy else ''
-            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{author_name}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:10px; background:#222; color:#fff; overflow:hidden;">{ava_img}<div style="font-weight:bold; font-size:15px; padding-top:4px;">{author_name}</div><div style="font-size:12px; color:#ccc;">{subs_text}</div></div><div class="sub-bar" style="padding:8px; font-size:12px;">{desc_text}</div><div class="page-box" style="padding:8px;">{vids_html}</div></body></html>')
-        except Exception as e:
-            self.send_html(f"{render_nav(cfg)}<p>Error: {e}</p>")
+            m_s = re.search(r'"subscriberCountText":{"simpleText":"([^"]+)"}', ch_html)
+if m_s:
+subs_text = m_s.group(1)
+except Exception:
+pass
+add_history(f"Канал: {author_name}", f"/yt_channel?id={cid}&{cfg_qs(cfg)}", "yt")
+try:
+xml_data = opener.open(build_url("https", yt_host, "/feeds/videos.xml", {"channel_id": cid}), timeout=10).read().decode('utf-8', errors='ignore')
+entries = re.findall(r'.?<yt:videoId>([^<]+)</yt:videoId>.?([^<]+)', xml_data, flags=re.DOTALL)
+vids_html = "".join(f'{ti}' for v, ti in entries)
+ava_img = f'' if avatar_proxy else ''
+self.send_html(f'<html lang="{cfg["lang"]}">{author_name}{theme_css(cfg)}{render_nav(cfg)}{ava_img}{author_name}{subs_text}{desc_text}{vids_html}')
+except Exception as e:
+self.send_html(f"{render_nav(cfg)}Error: {e}")
+def handle_yt_watch(self, params, cfg, t):
+vid = params.get('v', [''])[0].strip()
+if not vid:
+self.send_html("No ID")
+return
+title, views, ch_id, ch_name, desc, comments_html = f"Video {vid}", "", "", "", "", ""
+yt_host = "www." + "youtube.com"
+try:
+page_html = opener.open(urllib.request.Request(build_url("https", yt_host, "/watch", {"v": vid}), headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
+m_t = re.search(r'<meta property="og:title" content="([^"]+)"', page_html) or re.search(r'<meta name="title" content="([^"]+)"', page_html)
+if m_t:
+title = m_t.group(1)
+m_v = re.search(r'"viewCount":"(\d+)"', page_html)
+if m_v:
+views = f"{t['views']}: {int(m_v.group(1)):,}".replace(",", " ")
+m_cid = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]{20,})"', page_html)
+if m_cid:
+ch_id = m_cid.group(1)
+m_cn = re.search(r'<link itemprop="name" content="([^"]+)"', page_html) or re.search(r'"ownerChannelName":"([^"]+)"', page_html) or re.search(r'"author":"([^"]+)"', page_html)
+if m_cn:
+ch_name = m_cn.group(1)
+m_d = re.search(r'"shortDescription":"([^"]*)"', page_html)
+if m_d:
+desc = json.loads('"' + m_d.group(1).replace('"', '\"') + '"')[:400].replace("\n", "<br>")
+    for c_item in fetch_yt_comments(page_html):
+        ca = c_item['author']
+        c_cid = c_item['ch_id']
+        ct = c_item['text']
+        cl = c_item['likes']
+        like_str = f" <span style='opacity:0.7;'>(+{cl})</span>" if cl else ""
+        if c_cid:
+            author_tag = f'<a href="/yt_channel?id={c_cid}&{cfg_qs(cfg)}" style="font-weight:bold; color:#3366cc; text-decoration:underline;">{ca}</a>'
+        else:
+            author_tag = f'<a href="/yt?q={urllib.parse.quote_plus(ca)}&{cfg_qs(cfg)}" style="font-weight:bold; color:#3366cc; text-decoration:underline;">{ca}</a>'
 
-    def handle_yt_watch(self, params, cfg, t):
-        vid = params.get('v', [''])[0].strip()
-        if not vid:
-            self.send_html("No ID")
-            return
-        title, views, ch_id, ch_name, desc, comments_html = f"Video {vid}", "", "", "", "", ""
-        yt_host = "www." + "youtube.com"
-        try:
-            page_html = opener.open(urllib.request.Request(build_url("https", yt_host, "/watch", {"v": vid}), headers=HEADERS), timeout=10).read().decode('utf-8', errors='ignore')
-            m_t = re.search(r'<meta name="title" content="([^"]+)"', page_html)
-            if m_t:
-                title = m_t.group(1)
-            m_v = re.search(r'"viewCount":"(\d+)"', page_html)
-            if m_v:
-                views = f"{t['views']}: {int(m_v.group(1)):,}".replace(",", " ")
-            m_cid = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]{20,})"', page_html)
-            if m_cid:
-                ch_id = m_cid.group(1)
-            m_cn = re.search(r'<link itemprop="name" content="([^"]+)"', page_html) or re.search(r'"ownerChannelName":"([^"]+)"', page_html)
-            if m_cn:
-                ch_name = m_cn.group(1)
-            m_d = re.search(r'"shortDescription":"([^"]*)"', page_html)
-            if m_d:
-                desc = json.loads('"' + m_d.group(1).replace('"', '\\"') + '"')[:400].replace("\n", "<br>")
-            for ca, ct, cl in fetch_yt_comments(page_html):
-                like_str = f" (+{cl})" if cl else ""
-                comments_html += f'<div style="border-bottom:1px solid #888; padding:6px 0; font-size:12px;"><div style="font-weight:bold; color:#cc0000;">{ca}{like_str}</div><div style="margin-top:2px;">{ct}</div></div>'
-        except Exception:
-            pass
-        add_history(title, f"/yt_watch?v={vid}&{cfg_qs(cfg)}", "yt")
-        ch_link = f'<a href="/yt_channel?id={ch_id}&{cfg_qs(cfg)}" style="font-weight:bold; text-decoration:underline;">{ch_name or t["channel"]}</a>' if ch_id else (ch_name or '—')
-        embed_url = "https://www." + "youtube-nocookie.com" + "/embed/" + vid + ("?mute=1" if cfg['mute'] == '1' else "")
-        yt_direct = build_url("https", yt_host, "/watch", {"v": vid})
-        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:8px;"><iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe><h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3><div style="font-size:12px; opacity:0.8; margin-bottom:6px;">{t["author"]}: {ch_link} | {views}</div><div style="margin:8px 0;"><a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">{t["open_yt"]}</a></div><div style="font-size:12px; border-top:1px solid #888; padding-top:8px; margin-top:8px;">{desc}</div><div style="margin-top:14px; border-top:2px solid #cc0000; padding-top:8px;"><b style="font-size:13px; color:#cc0000;">{t["comments_lbl"]}</b><div style="margin-top:6px;">{comments_html or t["no_comments"]}</div></div></div></body></html>')
-
-    def handle_home(self, cfg, t, kb_attr):
-        tiles = ""
-        for idx, link in enumerate(SPEED_DIAL_URLS):
-            href = f"{link}?{cfg_qs(cfg)}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&{cfg_qs(cfg)}"
-            tiles += f'<td width="33%" align="center" style="padding:4px;"><a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{SPEED_DIAL_ICONS[idx]}{t["sd"][idx]}</a></td>'
-            if (idx + 1) % 3 == 0:
-                tiles += "</tr><tr>"
-        top_bar = f'<div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;"><div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)<a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">&#128339; {t["hist"]}</a></div><form action="/" method="get" style="margin:0;"><input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">{hidden_inputs(cfg)}<input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;"></form></div>'
-        bot_bar = f'<div style="padding:4px; margin-top:4px;"><form action="/" method="get" class="card" style="margin:0; border:2px solid #ccc; border-radius:6px; padding:6px;"><table width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding-right:6px;"><input type="text" name="url" {kb_attr} placeholder="{t["bottom_ph"]}" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #aaa; border-radius:4px; font-size:13px;"></td><td width="70">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px 0; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:13px;"></td></tr></table></form></div>'
-        fab_btn = f'<div style="position:fixed; right:10px; bottom:10px; z-index:99;"><a href="/settings?{cfg_qs(cfg)}" style="display:inline-block; background:#cc0000; color:#fff; text-decoration:none; font-weight:bold; font-size:14px; padding:9px 13px; border-radius:20px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.4);">&#9881; {t["settings"]}</a></div>'
-        self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; padding:0; font-family:sans-serif;">{top_bar}<div style="padding:6px; padding-bottom:55px;"><table width="100%" cellspacing="0" cellpadding="0"><tr>{tiles}</tr></table>{bot_bar}</div>{fab_btn}</body></html>')
-
-    def process_page(self, target_url, cfg, post_data=None, ref_url=""):
-        t = LANGS[cfg['lang']]
-        if 'youtube.com' in target_url or 'youtu.be/' in target_url:
-            m = re.search(r'(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})', target_url)
-            if m:
-                self.send_html(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}&{cfg_qs(cfg)}'>")
-                return
-
-        if not is_domain(target_url):
-            add_history(target_url, f"/?url={urllib.parse.quote(target_url)}&{cfg_qs(cfg)}", "search")
-            engine_name, res_list = fetch_search_results(target_url, cfg['se'], cfg)
-            search_hdr = render_search_header(cfg['se'], target_url, cfg, "web")
-            items_html = "".join(f'<div style="border-bottom:1px solid #888; padding:8px 0;"><a href="/?url={urllib.parse.quote(u, safe="")}&{cfg_qs(cfg)}" style="font-weight:bold; font-size:14px; text-decoration:none;">{ti}</a><div style="font-size:11px; color:#2e7d32; word-break:break-all;">{u}</div><div style="font-size:12px; margin-top:3px; opacity:0.85;">{sn}</div></div>' for ti, u, sn in res_list)
-            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{target_url}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, target_url)}{search_hdr}<div class="page-box" style="padding:8px;">{items_html or "<p>Ничего не найдено.</p>"}</div></body></html>')
-            return
-
-        if not target_url.startswith(('http://', 'https://')):
-            target_url = 'https://' + target_url
-
-        req_headers = dict(HEADERS)
-        req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
-        if ref_url:
-            req_headers['Referer'] = ref_url
-        if "google." in target_url:
-            req_headers['User-Agent'] = SYMBIAN_UA
-        if "wikipedia.org" in target_url or "wikimedia.org" in target_url:
-            req_headers['User-Agent'] = 'SymbianOperaEngine/1.0 (https://onrender.com; contact@example.com)'
-
-        try:
-            with smart_open(target_url, post_data, req_headers) as resp:
-                final_url = resp.geturl()
-                ctype = resp.headers.get('Content-Type', '')
-                if 'text/html' not in ctype and 'xhtml' not in ctype:
-                    self.send_response(200)
-                    self.send_header('Content-Type', ctype or 'application/octet-stream')
-                    self.end_headers()
-                    self.wfile.write(resp.read())
-                    return
-                raw_bytes = resp.read()
-                m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
-                if not m_cs:
-                    m_cs = re.search(rb'charset=["\']?([a-zA-Z0-9_-]+)', raw_bytes[:2000], re.IGNORECASE)
-                enc = (m_cs.group(1).decode('ascii') if isinstance(m_cs.group(1), bytes) else m_cs.group(1)) if m_cs else 'utf-8'
-                try:
-                    content = raw_bytes.decode(enc, errors='ignore')
-                except Exception:
-                    content = raw_bytes.decode('utf-8', errors='ignore')
-
-            m_pt = re.search(r'<title[^>]*>(.*?)</title>', content, flags=re.DOTALL | re.IGNORECASE)
-            add_history(re.sub(r'<[^>]+>', '', m_pt.group(1)).strip() if m_pt else final_url, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
-
-            for tag in ('script', 'style', 'svg', 'iframe'):
-                content = re.sub(rf'<{tag}.*?>.*?</{tag}>', '', content, flags=re.DOTALL | re.IGNORECASE)
-            content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
-            if cfg['mute'] == '1':
-                content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
-            if cfg['noimg'] == '1':
-                content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
+        replies_block = ""
+        for rep in c_item['replies']:
+            ra = rep['author']
+            r_cid = rep['ch_id']
+            rt = rep['text']
+            if r_cid:
+                r_tag = f'<a href="/yt_channel?id={r_cid}&{cfg_qs(cfg)}" style="font-weight:bold; color:#3366cc; text-decoration:underline;">{ra}</a>'
             else:
-                enc_ref = urllib.parse.quote(final_url, safe='')
-                content = re.sub(r'src=["\']([^"\']+)["\']', lambda m: f'src="{m.group(1)}" style="max-width:100%;height:auto;"' if m.group(1).startswith('data:') else f'src="/img?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&ref={enc_ref}" style="max-width:100%;height:auto;"', content, flags=re.IGNORECASE)
+                r_tag = f'<a href="/yt?q={urllib.parse.quote_plus(ra)}&{cfg_qs(cfg)}" style="font-weight:bold; color:#3366cc; text-decoration:underline;">{ra}</a>'
+            replies_block += f'<div style="margin-left:14px; margin-top:5px; padding-left:8px; border-left:2px solid #3366cc; font-size:11px;"><div>{r_tag}</div><div style="margin-top:2px;">{rt}</div></div>'
 
-            enc_crf = urllib.parse.quote(final_url, safe='')
-            content = re.sub(r'href=["\']([^"\']+)["\']', lambda m: f'href="{m.group(1)}"' if m.group(1).startswith(('javascript:', 'mailto:', 'tel:', '#')) else f'href="/?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&{cfg_qs(cfg)}&ref={enc_crf}"', content, flags=re.IGNORECASE)
+        if not replies_block and c_item['rep_cnt']:
+            replies_block = f'<div style="margin-left:14px; margin-top:4px; font-size:11px; color:#3366cc;">Ответов: {c_item["rep_cnt"]}</div>'
 
-            def fix_form(m):
-                attrs = m.group(1)
-                act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
-                meth_m = re.search(r'method=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
-                full_act = urllib.parse.urljoin(final_url, act_m.group(1) if act_m else '')
-                if (meth_m.group(1) if meth_m else 'get').lower() == 'post':
-                    return f'<form action="/?url={urllib.parse.quote(full_act, safe="")}&{cfg_qs(cfg)}&ref={enc_crf}" method="post">'
-                return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}">{hidden_inputs(cfg)}'
-            content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
+        comments_html += f'<div style="border-bottom:1px solid #888; padding:7px 0; font-size:12px;"><div>{author_tag}{like_str}</div><div style="margin-top:3px;">{ct}</div>{replies_block}</div>'
+except Exception:
+    pass
+add_history(title, f"/yt_watch?v={vid}&{cfg_qs(cfg)}", "yt")
+ch_link = f'<a href="/yt_channel?id={ch_id}&{cfg_qs(cfg)}" style="font-weight:bold; color:#3366cc; text-decoration:underline;">{ch_name or t["channel"]}</a>' if ch_id else (ch_name or '—')
+embed_url = "https://www." + "youtube-nocookie.com" + "/embed/" + vid + ("?mute=1" if cfg['mute'] == '1' else "")
+yt_direct = build_url("https", yt_host, "/watch", {"v": vid})
+self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{title}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div class="page-box" style="padding:8px;"><iframe width="100%" height="220" src="{embed_url}" frameborder="0" allowfullscreen style="background:#000;"></iframe><h3 style="margin:8px 0 4px 0; font-size:15px;">{title}</h3><div style="font-size:12px; opacity:0.8; margin-bottom:6px;">{t["author"]}: {ch_link} | {views}</div><div style="margin:8px 0;"><a href="{yt_direct}" target="_blank" style="display:inline-block; background:#cc0000; color:#fff; padding:8px 12px; text-decoration:none; font-weight:bold; border-radius:4px; font-size:12px;">{t["open_yt"]}</a></div><div style="font-size:12px; border-top:1px solid #888; padding-top:8px; margin-top:8px;">{desc}</div><div style="margin-top:14px; border-top:2px solid #cc0000; padding-top:8px;"><b style="font-size:13px; color:#cc0000;">{t["comments_lbl"]}</b><div style="margin-top:6px;">{comments_html or t["no_comments"]}</div></div></div></body></html>')
+def handle_home(self, cfg, t, kb_attr):
+tiles = ""
+for idx, link in enumerate(SPEED_DIAL_URLS):
+href = f"{link}?{cfg_qs(cfg)}" if link.startswith('/') else f"/?url={urllib.parse.quote(link, safe='')}&{cfg_qs(cfg)}"
+tiles += f'<td width="33%" align="center" style="padding:4px;"><a href="{href}" class="card" style="display:block; border:2px solid #ccc; border-radius:6px; padding:10px 4px; text-decoration:none; font-weight:bold; font-size:12px;">{SPEED_DIAL_ICONS[idx]}{t["sd"][idx]}</a></td>'
+if (idx + 1) % 3 == 0:
+tiles += "</tr><tr>"
+top_bar = f'<div style="background:#cc0000; color:#fff; padding:8px; border-bottom:2px solid #880000;"><div style="font-weight:bold; font-size:14px; margin-bottom:6px;">Opera Mini Web Engine (Cloud)<a href="/history?{cfg_qs(cfg)}" style="float:right; color:#fff; text-decoration:none; font-size:11px; background:#880000; padding:2px 6px; border-radius:3px;">🕓 {t["hist"]}</a></div><form action="/" method="get" style="margin:0;"><input type="text" name="url" {kb_attr} placeholder="{t["url_ph"]}" style="width:72%; padding:5px; border:1px solid #660000; border-radius:3px;">{hidden_inputs(cfg)}<input type="submit" value="Go" style="width:20%; padding:5px; background:#333; color:#fff; border:none; border-radius:3px; font-weight:bold;"></form></div>'
+bot_bar = f'<div style="padding:4px; margin-top:4px;"><form action="/" method="get" class="card" style="margin:0; border:2px solid #ccc; border-radius:6px; padding:6px;"><table width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding-right:6px;"><input type="text" name="url" {kb_attr} placeholder="{t["bottom_ph"]}" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #aaa; border-radius:4px; font-size:13px;"></td><td width="70">{hidden_inputs(cfg)}<input type="submit" value="{t["find"]}" style="width:100%; padding:8px 0; background:#cc0000; color:#fff; border:none; border-radius:4px; font-weight:bold; font-size:13px;"></td></tr></form></div>'
+fab_btn = f'<div style="position:fixed; right:10px; bottom:10px; z-index:99;"><a href="/settings?{cfg_qs(cfg)}" style="display:inline-block; background:#cc0000; color:#fff; text-decoration:none; font-weight:bold; font-size:14px; padding:9px 13px; border-radius:20px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.4);">⚙ {t["settings"]}</a></div>'
+self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Opera Mini Symbian Cloud</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; padding:0; font-family:sans-serif;">{top_bar}<div style="padding:6px; padding-bottom:55px;"><table width="100%" cellspacing="0" cellpadding="0"><tr>{tiles}</tr>{bot_bar}</div>{fab_btn}</body></html>')
+def process_page(self, target_url, cfg, post_data=None, ref_url=""):
+t = LANGS[cfg['lang']]
+if 'youtube.com' in target_url or 'youtu.be/' in target_url:
+m = re.search(r'(?:v=|youtu.be/|shorts/)([a-zA-Z0-9_-]{11})', target_url)
+if m:
+self.send_html(f"<meta http-equiv='refresh' content='0;url=/yt_watch?v={m.group(1)}&{cfg_qs(cfg)}'>")
+return
+cid = resolve_yt_channel_id(target_url)
+if cid:
+self.send_html(f"<meta http-equiv='refresh' content='0;url=/yt_channel?id={cid}&{cfg_qs(cfg)}'>")
+return
+if not is_domain(target_url):
+    add_history(target_url, f"/?url={urllib.parse.quote(target_url)}&{cfg_qs(cfg)}", "search")
+    engine_name, res_list = fetch_search_results(target_url, cfg['se'], cfg)
+    search_hdr = render_search_header(cfg['se'], target_url, cfg, "web")
+    items_html = "".join(f'<div style="border-bottom:1px solid #888; padding:8px 0;"><a href="/?url={urllib.parse.quote(u, safe="")}&{cfg_qs(cfg)}" style="font-weight:bold; font-size:14px; text-decoration:none;">{ti}</a><div style="font-size:11px; color:#2e7d32; word-break:break-all;">{u}</div><div style="font-size:12px; margin-top:3px; opacity:0.85;">{sn}</div></div>' for ti, u, sn in res_list)
+    self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{target_url}</title>{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, target_url)}{search_hdr}<div class="page-box" style="padding:8px;">{items_html or "<p>Ничего не найдено.</p>"}</div></body></html>')
+    return
 
-            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, final_url)}<div class="page-box" style="line-height:1.4; padding:6px;">{content}</div></body></html>')
-        except Exception as e:
-            self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">{theme_css(cfg)}</head><body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:15px;"><h3 style="color:#cc0000;">{t["err_page"]}</h3><p>{e}</p></div></body></html>')
+if not target_url.startswith(('http://', 'https://')):
+    target_url = 'https://' + target_url
 
-if __name__ == '__main__':
-    ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('PORT', 8080))), OperaMiniEngine).serve_forever()
+req_headers = dict(HEADERS)
+req_headers['Accept-Language'] = f"{cfg['lang']},en;q=0.8"
+if ref_url:
+    req_headers['Referer'] = ref_url
+if "google." in target_url:
+    req_headers['User-Agent'] = SYMBIAN_UA
+if "wikipedia.org" in target_url or "wikimedia.org" in target_url:
+    req_headers['User-Agent'] = 'SymbianOperaEngine/1.0 (https://onrender.com; contact@example.com)'
+
+try:
+    with smart_open(target_url, post_data, req_headers) as resp:
+        final_url = resp.geturl()
+        ctype = resp.headers.get('Content-Type', '')
+        if 'text/html' not in ctype and 'xhtml' not in ctype:
+            self.send_response(200)
+            self.send_header('Content-Type', ctype or 'application/octet-stream')
+            self.end_headers()
+            self.wfile.write(resp.read())
+            return
+        raw_bytes = resp.read()
+        m_cs = re.search(r'charset=([a-zA-Z0-9_-]+)', ctype, re.IGNORECASE)
+        if not m_cs:
+            m_cs = re.search(rb'charset=["\']?([a-zA-Z0-9_-]+)', raw_bytes[:2000], re.IGNORECASE)
+        enc = (m_cs.group(1).decode('ascii') if isinstance(m_cs.group(1), bytes) else m_cs.group(1)) if m_cs else 'utf-8'
+        try:
+            content = raw_bytes.decode(enc, errors='ignore')
+        except Exception:
+            content = raw_bytes.decode('utf-8', errors='ignore')
+
+    m_pt = re.search(r'<title[^>]*>(.*?)</title>', content, flags=re.DOTALL | re.IGNORECASE)
+    add_history(re.sub(r'<[^>]+>', '', m_pt.group(1)).strip() if m_pt else final_url, f"/?url={urllib.parse.quote(final_url, safe='')}&{cfg_qs(cfg)}", "web")
+
+    for tag in ('script', 'style', 'svg', 'iframe'):
+        content = re.sub(rf'<{tag}.*?>.*?</{tag}>', '', content, flags=re.DOTALL | re.IGNORECASE)
+    content = re.sub(r'<link[^>]+rel=["\']stylesheet["\'][^>]*>', '', content, flags=re.IGNORECASE)
+    if cfg['mute'] == '1':
+        content = re.sub(r'<(video|audio)([^>]*)>', r'<\1 muted\2>', content, flags=re.IGNORECASE)
+    if cfg['noimg'] == '1':
+        content = re.sub(r'<img[^>]*>', '[IMG]', content, flags=re.IGNORECASE)
+    else:
+        enc_ref = urllib.parse.quote(final_url, safe='')
+        content = re.sub(r'src=["\']([^"\']+)["\']', lambda m: f'src="{m.group(1)}" style="max-width:100%;height:auto;"' if m.group(1).startswith('data:') else f'src="/img?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&ref={enc_ref}" style="max-width:100%;height:auto;"', content, flags=re.IGNORECASE)
+
+    enc_crf = urllib.parse.quote(final_url, safe='')
+    content = re.sub(r'href=["\']([^"\']+)["\']', lambda m: f'href="{m.group(1)}"' if m.group(1).startswith(('javascript:', 'mailto:', 'tel:', '#')) else f'href="/?url={urllib.parse.quote(urllib.parse.urljoin(final_url, m.group(1)), safe="")}&{cfg_qs(cfg)}&ref={enc_crf}"', content, flags=re.IGNORECASE)
+
+    def fix_form(m):
+        attrs = m.group(1)
+        act_m = re.search(r'action=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+        meth_m = re.search(r'method=["\']([^"\']*)["\']', attrs, flags=re.IGNORECASE)
+        full_act = urllib.parse.urljoin(final_url, act_m.group(1) if act_m else '')
+        if (meth_m.group(1) if meth_m else 'get').lower() == 'post':
+            return f'<form action="/?url={urllib.parse.quote(full_act, safe="")}&{cfg_qs(cfg)}&ref={enc_crf}" method="post">'
+        return f'<form action="/" method="get"><input type="hidden" name="form_action" value="{full_act}">{hidden_inputs(cfg)}'
+    content = re.sub(r'<form([^>]*)>', fix_form, content, flags=re.IGNORECASE)
+
+    self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">{theme_css(cfg)}</head><body translate="no" style="margin:0; font-family:sans-serif;">{render_nav(cfg, final_url)}<div class="page-box" style="line-height:1.4; padding:6px;">{content}</div></body></html>')
+except Exception as e:
+    self.send_html(f'<!DOCTYPE html><html lang="{cfg["lang"]}"><head><meta charset="utf-8">{theme_css(cfg)}</head><body style="margin:0; font-family:sans-serif;">{render_nav(cfg)}<div style="padding:15px;"><h3 style="color:#cc0000;">{t["err_page"]}</h3><p>{e}</p></div></body></html>')
+if name == 'main':
+ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('PORT', 8080))), OperaMiniEngine).serve_forever()
