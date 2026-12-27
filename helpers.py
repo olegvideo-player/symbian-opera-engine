@@ -418,14 +418,34 @@ def smart_open(target_url, post_data, req_headers):
         return opener.open(req, timeout=10)
     except Exception:
         if not post_data:
-            # 1. Пробуем открыть через читающий облачный шлюз Jina Reader (обходит 403 на 4pda.to)
+            # 1. Пробуем официальный RSS-поток сайта (работает на 4pda.to/feed/ без 403)
+            base_u = target_url.rstrip("/")
+            for feed_u in (base_u + "/feed/", base_u + "/rss/"):
+                try:
+                    xml_raw = opener.open(urllib.request.Request(feed_u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=8).read().decode('utf-8', errors='ignore')
+                    if "<item>" in xml_raw:
+                        items = re.findall(r'<item>(.*?)</item>', xml_raw, flags=re.DOTALL)
+                        cards = []
+                        for it in items[:25]:
+                            m_t = re.search(r'<title><!\[CDATA\[(.*?)\]\]></title>|<title>(.*?)</title>', it, flags=re.DOTALL)
+                            m_l = re.search(r'<link>(.*?)</link>', it, flags=re.DOTALL)
+                            m_d = re.search(r'<description><!\[CDATA\[(.*?)\]\]></description>|<description>(.*?)</description>', it, flags=re.DOTALL)
+                            title = (m_t.group(1) or m_t.group(2) or "").strip() if m_t else ""
+                            link = (m_l.group(1) or "").strip() if m_l else ""
+                            desc = (m_d.group(1) or m_d.group(2) or "").strip() if m_d else ""
+                            if title and link:
+                                cards.append(f'<div style="border-bottom:1px solid #888; padding:10px 0;"><a href="{link}" style="font-size:15px; font-weight:bold; color:#cc0000; text-decoration:none;">{title}</a><div style="margin-top:6px; font-size:13px;">{desc}</div></div>')
+                        if cards:
+                            return FakeResp(target_url, f"<html><head><title>{target_url}</title></head><body><h2>Лента {base_u}</h2>{''.join(cards)}</body></html>")
+                except Exception:
+                    pass
+
+            # 2. Резервный шлюз Jina Reader для обычных страниц
             try:
                 clean_u = target_url.replace("https://", "").replace("http://", "")
                 jina_url = "https://r." + "jina.ai/http://" + clean_u
-                j_headers = {'User-Agent': HEADERS['User-Agent'], 'Accept': 'text/plain'}
-                raw_md = opener.open(urllib.request.Request(jina_url, headers=j_headers), timeout=14).read().decode('utf-8', errors='ignore')
-                if raw_md and "403 Forbidden" not in raw_md[:200]:
-                    # Превращаем ссылки [Текст](URL) и заголовки в чистый HTML для Opera Mini
+                raw_md = opener.open(urllib.request.Request(jina_url, headers={'User-Agent': HEADERS['User-Agent'], 'Accept': 'text/plain'}), timeout=12).read().decode('utf-8', errors='ignore')
+                if raw_md and "403 Forbidden" not in raw_md[:200] and "blocked" not in raw_md[:200].lower():
                     html_body = re.sub(r'!\[([^\]]*)\]\((https?://[^\)]+)\)', r'<br><img src="\2" style="max-width:100%;"><br>', raw_md)
                     html_body = re.sub(r'\[([^\]]+)\]\((https?://[^\)]+)\)', r'<a href="\2" style="font-weight:bold;">\1</a>', html_body)
                     html_body = re.sub(r'^#{1,3}\s+(.+)$', r'<h3 style="color:#cc0000; margin:10px 0 4px 0;">\1</h3>', html_body, flags=re.MULTILINE)
@@ -434,4 +454,5 @@ def smart_open(target_url, post_data, req_headers):
             except Exception:
                 pass
         raise
+
 
