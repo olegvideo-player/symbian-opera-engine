@@ -53,7 +53,7 @@ LANGS = {
         'kb_lbl': 'Экранная клавиатура', 'kb_yes': 'Включена (Сенсорный)', 'kb_no': 'Отключена (Кнопочный)',
         'font_lbl': 'Размер текста', 'font_norm': 'Обычный', 'font_big': 'Крупный',
         'save': 'Сохранить и вернуться', 'yt_title': 'YouTube Lite (Видео и Каналы)',
-        'yt_ph': 'Поиск видео или канала...', 'yt_hint': 'Введите запрос сверху для поиска роликов и каналов.',
+        'yt_ph': 'Поиск или ссылка на видео/канал...', 'yt_hint': 'Введите название или ссылку на видео/канал.',
         'author': 'Автор', 'views': 'Просмотров', 'open_yt': 'Открыть в приложении YouTube',
         'back_search': 'Назад к поиску', 'channel': 'Канал', 'err_page': 'Не удалось открыть страницу',
         'comments_lbl': 'Комментарии к видео', 'no_comments': 'Комментарии скрыты или недоступны.',
@@ -71,7 +71,7 @@ LANGS = {
         'kb_lbl': 'On-Screen Keyboard', 'kb_yes': 'Enabled (Touch)', 'kb_no': 'Disabled (Keypad Mode)',
         'font_lbl': 'Text Size', 'font_norm': 'Normal', 'font_big': 'Large',
         'save': 'Save & Return', 'yt_title': 'YouTube Lite (Videos & Channels)',
-        'yt_ph': 'Search videos or channels...', 'yt_hint': 'Enter a query above to search videos and channels.',
+        'yt_ph': 'Search or paste video/channel link...', 'yt_hint': 'Enter a query or video/channel link.',
         'author': 'Author', 'views': 'Views', 'open_yt': 'Open in YouTube App',
         'back_search': 'Back to search', 'channel': 'Channel', 'err_page': 'Failed to load page',
         'comments_lbl': 'Video Comments', 'no_comments': 'Comments disabled or unavailable.',
@@ -89,7 +89,7 @@ LANGS = {
         'kb_lbl': 'Teclado en pantalla', 'kb_yes': 'Activado (Táctil)', 'kb_no': 'Desactivado (Teclas)',
         'font_lbl': 'Tamaño de texto', 'font_norm': 'Normal', 'font_big': 'Grande',
         'save': 'Guardar y volver', 'yt_title': 'YouTube Lite (Vídeos y Canales)',
-        'yt_ph': 'Buscar vídeos o canales...', 'yt_hint': 'Escribe arriba para buscar vídeos y canales.',
+        'yt_ph': 'Buscar o pegar enlace...', 'yt_hint': 'Escribe arriba para buscar vídeos y canales.',
         'author': 'Autor', 'views': 'Vistas', 'open_yt': 'Abrir en app YouTube',
         'back_search': 'Volver a buscar', 'channel': 'Canal', 'err_page': 'No se pudo cargar la página',
         'comments_lbl': 'Comentarios del vídeo', 'no_comments': 'Comentarios no disponibles.',
@@ -175,7 +175,7 @@ def render_nav(cfg, curr_url=""):
         <a href="/?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#880000; padding:3px 6px; border-radius:3px;">[{t['menu']}]</a>
         <a href="/yt?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[{t['yt']}]</a>
         <a href="/history?{cfg_qs(cfg)}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[{t['hist']}]</a>
-        <a href="/settings?{cfg_qs(cfg)}&back={enc_curr}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[⚙]</a>
+        <a href="/settings?{cfg_qs(cfg)}&back={enc_curr}" style="color:#fff; text-decoration:none; font-weight:bold; background:#222; padding:3px 6px; border-radius:3px; margin-left:4px;">[&#9881;]</a>
         {extra_btn}
         <form action="/" method="get" style="margin-top:5px;">
             <input type="text" name="url" value="{curr_url}" {kb_attr} placeholder="{t['url_ph']}" style="width:75%; padding:4px; font-size:12px;">
@@ -247,7 +247,6 @@ def fetch_search_results(query, engine, cfg):
             pass
         return used_name, results
 
-    # 1. Живой поиск по рунету и миру через Поиск Mail.ru (находит VK, Ответы Mail.ru, Дзен, Лента.ру, Рамблер, 4PDA, GitHub)
     try:
         m_host = "go." + "mail.ru"
         m_url = build_url("https", m_host, "/search", {"q": query, "fm": "1"})
@@ -271,7 +270,6 @@ def fetch_search_results(query, engine, cfg):
     except Exception:
         pass
 
-    # 2. Вторая линия поиска: Google Lite (gbv=1)
     if len(results) < 4:
         try:
             g_host = "www." + "google.com"
@@ -290,7 +288,6 @@ def fetch_search_results(query, engine, cfg):
         except Exception:
             pass
 
-    # 3. Резерв через Wikipedia Search API
     if not results:
         try:
             wiki_host = cfg['lang'] + "." + "wikipedia.org"
@@ -359,6 +356,25 @@ def fetch_image_results(query, cfg):
 
     return images
 
+def resolve_yt_channel_id(url_or_handle):
+    s = url_or_handle.strip()
+    m_uc = re.search(r'(UC[a-zA-Z0-9_-]{20,})', s)
+    if m_uc:
+        return m_uc.group(1)
+    try:
+        if not s.startswith('http'):
+            handle = s if s.startswith('@') else '@' + s.lstrip('/')
+            target = "https://www." + "youtube.com" + urllib.parse.quote(handle, safe='@')
+        else:
+            target = s
+        html = opener.open(urllib.request.Request(target, headers=HEADERS), timeout=8).read().decode('utf-8', errors='ignore')
+        m = re.search(r'"channelId":"(UC[a-zA-Z0-9_-]{20,})"', html)
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return ""
+
 def fetch_yt_comments(page_html):
     comments = []
     try:
@@ -368,36 +384,61 @@ def fetch_yt_comments(page_html):
             return comments
         api_key = m_key.group(1)
         token = m_tok.group(1)
-        api_url = "https://www." + "youtube.com" + "/youtubei/v1/next?key=" + api_key
-        payload = json.dumps({
-            "context": {"client": {"clientName": "WEB", "clientVersion": "2.20240501.00.00", "hl": "ru"}},
-            "continuation": token
-        }).encode('utf-8')
+        yt_host = "www." + "youtube.com"
+        api_url = f"https://{yt_host}/youtubei/v1/next?key={api_key}"
+        ctx_obj = {"client": {"clientName": "WEB", "clientVersion": "2.20240501.00.00", "hl": "ru"}}
+        payload = json.dumps({"context": ctx_obj, "continuation": token}).encode('utf-8')
         req = urllib.request.Request(api_url, data=payload, headers={'Content-Type': 'application/json', 'User-Agent': HEADERS['User-Agent']})
         resp_raw = opener.open(req, timeout=8).read().decode('utf-8', errors='ignore')
         data = json.loads(resp_raw)
+
         for mut in data.get("frameworkUpdates", {}).get("entityBatchUpdate", {}).get("mutations", []):
             ce = mut.get("payload", {}).get("commentEntityPayload")
             if ce:
-                author = ce.get("author", {}).get("displayName", "User")
+                a_obj = ce.get("author", {})
+                author = a_obj.get("displayName", "User")
+                ch_id = a_obj.get("channelId", "")
                 text = ce.get("properties", {}).get("content", {}).get("content", "")
-                likes = ce.get("toolbar", {}).get("likeCountNotliked", "")
+                likes = ce.get("toolbar", {}).get("likeCountNotliked", "").strip()
+                rep_cnt = ce.get("toolbar", {}).get("replyCount", "").strip()
                 if text:
-                    comments.append((author, text[:350], likes))
+                    comments.append({
+                        'author': author, 'ch_id': ch_id,
+                        'text': text[:400], 'likes': likes, 'rep_cnt': rep_cnt, 'replies': []
+                    })
                 if len(comments) >= 15:
                     break
-        if not comments:
-            authors = re.findall(r'"authorText":\{"simpleText":"([^"]+)"\}', resp_raw)
-            texts = re.findall(r'"contentText":\{"runs":\[\{"text":"([^"]+)"\}', resp_raw)
-            for a, tx in zip(authors[:12], texts[:12]):
+
+        rep_toks = re.findall(r'"continuationCommand":\{"token":"([^"]+)"', resp_raw)
+        idx_tok = 0
+        for c_item in comments:
+            if c_item['rep_cnt'] and idx_tok < len(rep_toks) and idx_tok < 5:
+                r_tok = rep_toks[idx_tok]
+                idx_tok += 1
                 try:
-                    tx = json.loads('"' + tx.replace('"', '\\"') + '"')
+                    r_pay = json.dumps({"context": ctx_obj, "continuation": r_tok}).encode('utf-8')
+                    r_req = urllib.request.Request(api_url, data=r_pay, headers={'Content-Type': 'application/json', 'User-Agent': HEADERS['User-Agent']})
+                    r_raw = opener.open(r_req, timeout=5).read().decode('utf-8', errors='ignore')
+                    r_data = json.loads(r_raw)
+                    for r_mut in r_data.get("frameworkUpdates", {}).get("entityBatchUpdate", {}).get("mutations", []):
+                        r_ce = r_mut.get("payload", {}).get("commentEntityPayload")
+                        if r_ce:
+                            ra = r_ce.get("author", {})
+                            r_txt = r_ce.get("properties", {}).get("content", {}).get("content", "")
+                            if r_txt:
+                                c_item['replies'].append({
+                                    'author': ra.get("displayName", "User"),
+                                    'ch_id': ra.get("channelId", ""),
+                                    'text': r_txt[:300]
+                                })
+                            if len(c_item['replies']) >= 4:
+                                break
                 except Exception:
                     pass
-                comments.append((a, tx[:350], ""))
     except Exception:
         pass
     return comments
+
 class FakeResp:
     def __init__(self, url, html_text):
         self._url = url
@@ -418,11 +459,12 @@ def smart_open(target_url, post_data, req_headers):
         return opener.open(req, timeout=10)
     except Exception:
         if not post_data:
-            # 1. Пробуем официальный RSS-поток сайта (работает на 4pda.to/feed/ без 403)
             base_u = target_url.rstrip("/")
             for feed_u in (base_u + "/feed/", base_u + "/rss/"):
                 try:
-                    xml_raw = opener.open(urllib.request.Request(feed_u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=8).read().decode('utf-8', errors='ignore')
+                    raw_b = opener.open(urllib.request.Request(feed_u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=8).read()
+                    enc = 'windows-1251' if b'windows-1251' in raw_b[:250].lower() else 'utf-8'
+                    xml_raw = raw_b.decode(enc, errors='ignore')
                     if "<item>" in xml_raw:
                         items = re.findall(r'<item>(.*?)</item>', xml_raw, flags=re.DOTALL)
                         cards = []
@@ -439,8 +481,6 @@ def smart_open(target_url, post_data, req_headers):
                             return FakeResp(target_url, f"<html><head><title>{target_url}</title></head><body><h2>Лента {base_u}</h2>{''.join(cards)}</body></html>")
                 except Exception:
                     pass
-
-            # 2. Резервный шлюз Jina Reader для обычных страниц
             try:
                 clean_u = target_url.replace("https://", "").replace("http://", "")
                 jina_url = "https://r." + "jina.ai/http://" + clean_u
@@ -454,5 +494,3 @@ def smart_open(target_url, post_data, req_headers):
             except Exception:
                 pass
         raise
-
-
