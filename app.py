@@ -446,12 +446,14 @@ class OperaMiniEngine(BaseHTTPRequestHandler):
             if not post_data:
                 p = urllib.parse.urlparse(target_url)
                 tr_host = p.netloc.replace("-", "--").replace(".", "-") + ".translate." + "goog"
-                q_params = urllib.parse.parse_qsl(p.query) + [("_x_tr_sl", "auto"), ("_x_tr_tl", "ru"), ("_x_tr_hl", "ru")]
-                tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", urllib.parse.urlencode(q_params), ""))
+                sep = "&" if p.query else ""
+                tr_q = p.query + sep + "_x_tr_sl=auto&_x_tr_tl=ru&_x_tr_hl=ru"
+                tr_url = urllib.parse.urlunparse(("https", tr_host, p.path or "/", "", tr_q, ""))
                 tr_headers = dict(req_headers)
                 tr_headers['User-Agent'] = HEADERS['User-Agent']
                 return opener.open(urllib.request.Request(tr_url, headers=tr_headers), timeout=12)
             raise
+
 
 
 
